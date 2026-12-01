@@ -1,6 +1,7 @@
 ﻿import 'package:flutter/material.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
+import 'theme/csif_logo.dart';
 
 class App extends StatelessWidget {
   const App({super.key});
@@ -29,6 +30,8 @@ class _PlaceholderHome extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const CsifLogo(size: 180),
+              const SizedBox(height: 24),
               const Text(
                 'Tu sindicato en la sanidad pública',
                 style: TextStyle(
