@@ -57,3 +57,7 @@ lib/firebase_options.dart
 *.jks
 *.keystore
 key.properties
+
+env.json
+
+env.json
