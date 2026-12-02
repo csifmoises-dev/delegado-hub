@@ -20,6 +20,8 @@ dependencies:
   file_picker: 10.3.0
   flutter_secure_storage: ^10.3.4
   url_launcher: ^6.3.3
+  googleapis: ^19.0.0
+  googleapis_auth: ^2.4.0
 
 dev_dependencies:
   flutter_test:
