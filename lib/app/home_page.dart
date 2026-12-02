@@ -1,5 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../features/contacts/import_page.dart';
 import '../features/users/app_user.dart';
 import '../features/users/auth_providers.dart';
 import 'theme/app_colors.dart';
@@ -39,6 +40,16 @@ class HomePage extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(user.isMaster ? 'Rol: Master' : 'Rol: Delegado'),
+            if (user.isMaster) ...[
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ImportPage()),
+                ),
+                icon: const Icon(Icons.contacts),
+                label: const Text('Importar contactos'),
+              ),
+            ],
           ],
         ),
       ),
