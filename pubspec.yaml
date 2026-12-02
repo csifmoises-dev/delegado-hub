@@ -1,4 +1,4 @@
-﻿name: delegado_hub
+name: delegado_hub
 description: "App de difusión de mensajes CSIF AGS Sur de Sevilla."
 publish_to: 'none'
 version: 1.0.0+1
@@ -14,6 +14,9 @@ dependencies:
   flutter_riverpod: ^3.5.0
   go_router: ^18.1.5
   dio: ^5.11.1
+  firebase_core: ^5.2.0
+  firebase_auth: ^7.1.0
+  cloud_firestore: ^7.2.0
 
 dev_dependencies:
   flutter_test:
