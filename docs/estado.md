@@ -71,3 +71,6 @@ Siguiente: paso 32 = aviso de solapes de miembros entre grupos marcados (en Pend
 Pendiente: commit de pasos 29-31 (git add . y git commit -m "Pendientes: bandeja Telegram y reenvío").
 Hecho: Home con dos botones (Funciones, Censo). Censo = pantalla vacía.
 Siguiente: paso 32 = solapes de grupos. Después: Censo (carga de Excel local).
+- Hecho: token y canal de Telegram funcionando; envío a canal y pendientes OK; botón Censo abre el archivo de prueba de Drive.
+- Sigue: rellenar el censo con datos reales (solo tras el visto bueno del delegado de protección de datos de CSIF).
+- Abierto: el ID del canal se borró una vez; comprobar que queda guardado y no se pierde.
