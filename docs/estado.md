@@ -43,3 +43,18 @@ Paso 21: mostrar cuántos miembros tiene cada grupo (cruzando con el CSV cargado
 
 ## Cómo retomar en otra sesión
 Pega este archivo al principio de la conversación nueva junto con las reglas del rol (CLAUDE.md) y di: "Continuamos".
+Hecho paso 21: contactos en memoria (rawContactsProvider) y nº de miembros por grupo.
+Hecho paso 22: cada grupo guarda telegramChatId e inviteLink.
+Siguiente: paso 23 = interfaz ChannelSender + TelegramSender (enviar texto de prueba al canal).
+Hecho paso 24: Redactar (varios grupos, envío por Telegram) probado.
+Hecho paso 25: historial en Firestore (history) y pantalla Historial; Redactar lo guarda al enviar.
+Siguiente: paso 26 = adjuntos (imágenes/PDF) en Redactar y envío por Telegram.
+Hecho paso 25: historial con userId, probado.
+Hecho paso 26a: un adjunto (JPG/PNG/PDF) en Redactar y envío por Telegram (sendPhoto/sendDocument). Falta: arrastrar archivos (Windows) y compartir desde otras apps (Android).
+Siguiente: paso 27 = botón WhatsApp semiautomático (wa.me / compartir).
+Hecho paso 26b: varios adjuntos (máx. 10) apilados en Redactar; Telegram los envía uno a uno.
+Falta: arrastrar archivos (Windows) y compartir desde otras apps (Android).
+Siguiente: paso 27 = botón WhatsApp semiautomático (wa.me / compartir).
+Hecho paso 26: adjuntos múltiples JPG/PNG/PDF en Redactar, probado. Cerrado, sin más cambios.
+Hecho paso 27: WhatsApp semiautomático (WhatsappShareSender, wa.me, solo texto).
+Siguiente: paso 28 = probar en Android (USB) y ajustar la interfaz responsive.

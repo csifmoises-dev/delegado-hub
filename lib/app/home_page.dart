@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/contacts/import_page.dart';
 import '../features/groups/groups_page.dart';
+import '../features/messages/compose_page.dart';
+import '../features/messages/history_page.dart';
+import '../features/settings/settings_page.dart';
 import '../features/users/app_user.dart';
 import '../features/users/auth_providers.dart';
 import 'theme/app_colors.dart';
@@ -45,7 +48,25 @@ class HomePage extends ConsumerWidget {
             const SizedBox(height: 24),
             ElevatedButton.icon(
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => GroupsPage()),
+                MaterialPageRoute(
+                  builder: (_) => ComposePage(author: user.name),
+                ),
+              ),
+              icon: const Icon(Icons.edit),
+              label: const Text('Redactar'),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => HistoryPage()),
+              ),
+              icon: const Icon(Icons.history),
+              label: const Text('Historial'),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const GroupsPage()),
               ),
               icon: const Icon(Icons.groups),
               label: const Text('Grupos'),
@@ -58,6 +79,14 @@ class HomePage extends ConsumerWidget {
                 ),
                 icon: const Icon(Icons.contacts),
                 label: const Text('Importar contactos'),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const SettingsPage()),
+                ),
+                icon: const Icon(Icons.settings),
+                label: const Text('Ajustes'),
               ),
             ],
           ],

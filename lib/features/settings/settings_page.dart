@@ -1,0 +1,112 @@
+// lib/features/settings/settings_page.dart
+import 'package:flutter/material.dart';
+import '../channels/channel_sender.dart';
+import '../channels/telegram_sender.dart';
+import 'bot_token_store.dart';
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final _store = BotTokenStore();
+  final _token = TextEditingController();
+  final _chat = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadToken();
+  }
+
+  @override
+  void dispose() {
+    _token.dispose();
+    _chat.dispose();
+    super.dispose();
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _loadToken() async {
+    try {
+      final t = await _store.read();
+      if (mounted) setState(() => _token.text = t);
+    } catch (_) {
+      _toast('No se pudo leer el token guardado.');
+    }
+  }
+
+  Future<void> _saveToken() async {
+    try {
+      await _store.save(_token.text);
+      _toast('Token guardado en este dispositivo');
+    } catch (_) {
+      _toast('No se pudo guardar el token.');
+    }
+  }
+
+  Future<void> _sendTest() async {
+    setState(() => _busy = true);
+    final result = await TelegramSender(_token.text.trim()).send(
+      const OutgoingMessage(text: 'Mensaje de prueba de Delegado Hub'),
+      _chat.text,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _toast(result.ok ? 'Mensaje enviado' : (result.error ?? 'Error'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ajustes')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Bot de Telegram',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _token,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Token del bot'),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: _saveToken,
+              child: const Text('Guardar token'),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Text('Mensaje de prueba',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _chat,
+            decoration: const InputDecoration(
+              labelText: 'ID del canal de prueba (-100... o @canal)',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ElevatedButton(
+              onPressed: _busy ? null : _sendTest,
+              child: const Text('Enviar prueba'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

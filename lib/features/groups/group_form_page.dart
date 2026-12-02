@@ -24,6 +24,8 @@ class GroupFormPage extends StatefulWidget {
 class _GroupFormPageState extends State<GroupFormPage> {
   final _repo = GroupsRepository();
   late final TextEditingController _name;
+  late final TextEditingController _chatId;
+  late final TextEditingController _invite;
   late final Map<String, Set<String>> _selected;
   Map<String, List<String>> _options = {};
   bool _loading = true;
@@ -35,6 +37,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
     super.initState();
     final g = widget.group;
     _name = TextEditingController(text: g?.name ?? '');
+    _chatId = TextEditingController(text: g?.telegramChatId ?? '');
+    _invite = TextEditingController(text: g?.inviteLink ?? '');
     _selected = {
       for (final k in _fields.keys) k: {...?g?.criteria[k]},
     };
@@ -44,6 +48,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
   @override
   void dispose() {
     _name.dispose();
+    _chatId.dispose();
+    _invite.dispose();
     super.dispose();
   }
 
@@ -87,6 +93,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
         id: widget.group?.id ?? '',
         name: name,
         criteria: criteria,
+        telegramChatId: _chatId.text.trim(),
+        inviteLink: _invite.text.trim(),
       ));
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
@@ -147,6 +155,23 @@ class _GroupFormPageState extends State<GroupFormPage> {
                 const SizedBox(height: 8),
                 for (final e in _fields.entries) _section(e.key, e.value),
                 const SizedBox(height: 16),
+                const Text('Canal de Telegram (opcional por ahora)',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _chatId,
+                  decoration: const InputDecoration(
+                    labelText: 'ID del canal (-100... o @canal)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _invite,
+                  decoration: const InputDecoration(
+                    labelText: 'Enlace de invitación (https://t.me/...)',
+                  ),
+                ),
+                const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: _saving ? null : _save,
                   child: const Text('Guardar'),
