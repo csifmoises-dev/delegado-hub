@@ -1,6 +1,8 @@
-﻿import 'package:flutter/material.dart';
+﻿// lib/app/home_page.dart
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/contacts/import_page.dart';
+import '../features/groups/groups_page.dart';
 import '../features/users/app_user.dart';
 import '../features/users/auth_providers.dart';
 import 'theme/app_colors.dart';
@@ -40,8 +42,16 @@ class HomePage extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(user.isMaster ? 'Rol: Master' : 'Rol: Delegado'),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => GroupsPage()),
+              ),
+              icon: const Icon(Icons.groups),
+              label: const Text('Grupos'),
+            ),
             if (user.isMaster) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ImportPage()),
