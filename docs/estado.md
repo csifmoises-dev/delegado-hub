@@ -58,3 +58,14 @@ Siguiente: paso 27 = botón WhatsApp semiautomático (wa.me / compartir).
 Hecho paso 26: adjuntos múltiples JPG/PNG/PDF en Redactar, probado. Cerrado, sin más cambios.
 Hecho paso 27: WhatsApp semiautomático (WhatsappShareSender, wa.me, solo texto).
 Siguiente: paso 28 = probar en Android (USB) y ajustar la interfaz responsive.
+Hecho paso 27: WhatsApp semiautomático (WhatsappShareSender, wa.me, solo texto).
+Paso 28 (probar en Android por USB): pendiente, sin móvil a mano. Requiere Depuración USB y cable de datos.
+Pendiente Android: recibir archivos desde Compartir de WhatsApp (anotado en ideas.md).
+Siguiente (en Windows): paso 29 = aviso de solapes de miembros entre grupos al redactar.
+Plan bandeja revisado: 29 etiquetas de envío, 30 Pendientes (bot), 31 confirmar y reenviar con copyMessage, 32 solapes.
+Android (paso 28) aplazado.
+Hecho paso 30: Pendientes (lee mensajes del bot, solo IDs autorizados, propone grupos por texto del pie). Probado.
+Siguiente: paso 31 = marcar grupos en Pendientes, confirmar y reenviar con copyMessage + historial
+Hecho paso 31: Pendientes marca grupos propuestos, confirma y reenvía con copyMessage + historial. Probado.
+Siguiente: paso 32 = aviso de solapes de miembros entre grupos marcados (en Pendientes y Redactar).
+Pendiente: commit de pasos 29-31 (git add . y git commit -m "Pendientes: bandeja Telegram y reenvío").

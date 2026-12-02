@@ -7,6 +7,8 @@ class Group {
     required this.criteria,
     this.telegramChatId = '',
     this.inviteLink = '',
+    this.tags = const [],
+    this.synonyms = const [],
   });
 
   final String id;
@@ -21,6 +23,12 @@ class Group {
   /// Enlace de invitación del canal (ej: https://t.me/+abc...)
   final String inviteLink;
 
+  /// Etiquetas de envío, sin # (ej: valme, tcae)
+  final List<String> tags;
+
+  /// Palabras o frases que, si aparecen en un cartel, proponen este grupo
+  final List<String> synonyms;
+
   factory Group.fromJson(String id, Map<String, dynamic> json) {
     final raw = json['criteria'];
     final criteria = <String, List<String>>{};
@@ -31,12 +39,16 @@ class Group {
         }
       });
     }
+    List<String> strings(dynamic v) =>
+        v is List ? v.whereType<String>().toList() : <String>[];
     return Group(
       id: id,
       name: (json['name'] as String?) ?? '(sin nombre)',
       criteria: criteria,
       telegramChatId: (json['telegramChatId'] as String?) ?? '',
       inviteLink: (json['inviteLink'] as String?) ?? '',
+      tags: strings(json['tags']),
+      synonyms: strings(json['synonyms']),
     );
   }
 
@@ -45,5 +57,7 @@ class Group {
         'criteria': criteria,
         'telegramChatId': telegramChatId,
         'inviteLink': inviteLink,
+        'tags': tags,
+        'synonyms': synonyms,
       };
 }

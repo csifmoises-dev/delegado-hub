@@ -12,6 +12,12 @@ const _fields = {
   catContract: 'Situaciones',
 };
 
+List<String> _splitCsv(String s) => s
+    .split(',')
+    .map((e) => e.trim().replaceFirst(RegExp(r'^#'), ''))
+    .where((e) => e.isNotEmpty)
+    .toList();
+
 class GroupFormPage extends StatefulWidget {
   const GroupFormPage({super.key, this.group});
 
@@ -26,6 +32,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
   late final TextEditingController _name;
   late final TextEditingController _chatId;
   late final TextEditingController _invite;
+  late final TextEditingController _tags;
+  late final TextEditingController _synonyms;
   late final Map<String, Set<String>> _selected;
   Map<String, List<String>> _options = {};
   bool _loading = true;
@@ -39,6 +47,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
     _name = TextEditingController(text: g?.name ?? '');
     _chatId = TextEditingController(text: g?.telegramChatId ?? '');
     _invite = TextEditingController(text: g?.inviteLink ?? '');
+    _tags = TextEditingController(text: g?.tags.join(', ') ?? '');
+    _synonyms = TextEditingController(text: g?.synonyms.join(', ') ?? '');
     _selected = {
       for (final k in _fields.keys) k: {...?g?.criteria[k]},
     };
@@ -50,6 +60,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
     _name.dispose();
     _chatId.dispose();
     _invite.dispose();
+    _tags.dispose();
+    _synonyms.dispose();
     super.dispose();
   }
 
@@ -95,6 +107,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
         criteria: criteria,
         telegramChatId: _chatId.text.trim(),
         inviteLink: _invite.text.trim(),
+        tags: _splitCsv(_tags.text),
+        synonyms: _splitCsv(_synonyms.text),
       ));
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
@@ -154,6 +168,25 @@ class _GroupFormPageState extends State<GroupFormPage> {
                     'marcados; entre categorías deben cumplirse todas.'),
                 const SizedBox(height: 8),
                 for (final e in _fields.entries) _section(e.key, e.value),
+                const SizedBox(height: 16),
+                const Text('Detección en carteles',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _tags,
+                  decoration: const InputDecoration(
+                    labelText: 'Etiquetas de envío (separadas por comas)',
+                    hintText: 'valme, tcae',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _synonyms,
+                  decoration: const InputDecoration(
+                    labelText: 'Sinónimos (separados por comas)',
+                    hintText: 'técnico en salud, sanidad ambiental',
+                  ),
+                ),
                 const SizedBox(height: 16),
                 const Text('Canal de Telegram (opcional por ahora)',
                     style: TextStyle(fontWeight: FontWeight.bold)),
