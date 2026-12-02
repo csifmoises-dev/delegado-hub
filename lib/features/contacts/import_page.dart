@@ -3,8 +3,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'category_section.dart';
 import 'category_stats.dart';
+import 'contact_cleaner.dart';
 import 'contact_model.dart';
 import 'contact_parser.dart';
+import 'name_mappings.dart';
+import 'variants_section.dart';
 
 class ImportPage extends StatefulWidget {
   const ImportPage({super.key});
@@ -14,7 +17,8 @@ class ImportPage extends StatefulWidget {
 }
 
 class _ImportPageState extends State<ImportPage> {
-  List<Contact>? _contacts;
+  List<Contact>? _raw;
+  NameMappings _maps = NameMappings();
   String? _error;
 
   Future<void> _pick() async {
@@ -32,7 +36,8 @@ class _ImportPageState extends State<ImportPage> {
       }
       final text = utf8.decode(bytes, allowMalformed: true);
       setState(() {
-        _contacts = parseContacts(text);
+        _raw = parseContacts(text);
+        _maps = NameMappings();
         _error = null;
       });
     } catch (_) {
@@ -40,9 +45,22 @@ class _ImportPageState extends State<ImportPage> {
     }
   }
 
+  List<Widget> _category(String title, String key, Map<String, int> counts) {
+    void merge(List<String> values, String name) {
+      setState(() => _maps.add(key, values, name));
+    }
+
+    return [
+      CategorySection(title: title, counts: counts, onMerge: merge),
+      VariantsSection(title: title, counts: counts, onMerge: merge),
+      const SizedBox(height: 8),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final contacts = _contacts;
+    final raw = _raw;
+    final contacts = raw == null ? null : applyMappings(raw, _maps);
     return Scaffold(
       appBar: AppBar(title: const Text('Importar contactos')),
       body: Padding(
@@ -67,29 +85,22 @@ class _ImportPageState extends State<ImportPage> {
             if (contacts != null) ...[
               const SizedBox(height: 16),
               Text(
-                '${contacts.length} contactos leídos',
+                '${contacts.length} contactos leídos · '
+                '${_maps.total} nombres unificados',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Expanded(
                 child: ListView(
                   children: [
-                    CategorySection(
-                      title: 'Etiquetas',
-                      counts: countValues(contacts.expand((c) => c.labels)),
-                    ),
-                    CategorySection(
-                      title: 'Centros',
-                      counts: countValues(contacts.map((c) => c.center)),
-                    ),
-                    CategorySection(
-                      title: 'Puestos',
-                      counts: countValues(contacts.map((c) => c.position)),
-                    ),
-                    CategorySection(
-                      title: 'Contrato / Situación',
-                      counts: countValues(contacts.map((c) => c.contract)),
-                    ),
+                    ..._category('Etiquetas', catLabels,
+                        countValues(contacts.expand((c) => c.labels))),
+                    ..._category('Centros', catCenter,
+                        countValues(contacts.map((c) => c.center))),
+                    ..._category('Puestos', catPosition,
+                        countValues(contacts.map((c) => c.position))),
+                    ..._category('Contrato / Situación', catContract,
+                        countValues(contacts.map((c) => c.contract))),
                   ],
                 ),
               ),

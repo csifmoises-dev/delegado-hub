@@ -19,7 +19,8 @@ App de difusión de mensajes para delegados de CSIF (AGS Sur de Sevilla). Flutte
 - Commits en Git hasta "Login con roles Master y Delegado".
 
 ## Siguiente paso
-Paso 17: importar el CSV en local (leer, mostrar etiquetas, centros, puestos y situaciones; sin subir nada). Después: unificar nombres sucios, crear grupos y subir a Firebase solo datos de prueba.
+Paso 18: detectar nombres duplicados en centros, puestos, etiquetas y situaciones (H. VALME / HAR. LEBRIJA...) y unificarlos. Después: crear grupos y subir a Firebase solo datos de prueba.
+Hecho paso 17: importar CSV en local funciona (11 etiquetas, 82 centros, 106 puestos, 31 situaciones).
 
 ## Estructura de archivos creados
 - lib/main.dart, lib/app/ (app.dart, auth_gate.dart, home_page.dart, theme/)
