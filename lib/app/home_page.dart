@@ -1,14 +1,10 @@
 ﻿// lib/app/home_page.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../features/contacts/import_page.dart';
-import '../features/groups/groups_page.dart';
-import '../features/inbox/pending_page.dart';
-import '../features/messages/compose_page.dart';
-import '../features/messages/history_page.dart';
-import '../features/settings/settings_page.dart';
+import '../features/census/census_page.dart';
 import '../features/users/app_user.dart';
 import '../features/users/auth_providers.dart';
+import 'functions_page.dart';
 import 'theme/app_colors.dart';
 import 'theme/csif_logo.dart';
 
@@ -50,57 +46,19 @@ class HomePage extends ConsumerWidget {
               const SizedBox(height: 24),
               ElevatedButton.icon(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => PendingPage(isMaster: user.isMaster, author: user.name),
-                  ),
+                  MaterialPageRoute(builder: (_) => FunctionsPage(user: user)),
                 ),
-                icon: const Icon(Icons.inbox),
-                label: const Text('Pendientes'),
+                icon: const Icon(Icons.apps),
+                label: const Text('Funciones'),
               ),
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => ComposePage(author: user.name),
-                  ),
+                  MaterialPageRoute(builder: (_) => const CensusPage()),
                 ),
-                icon: const Icon(Icons.edit),
-                label: const Text('Redactar'),
+                icon: const Icon(Icons.badge),
+                label: const Text('Censo'),
               ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => HistoryPage()),
-                ),
-                icon: const Icon(Icons.history),
-                label: const Text('Historial'),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const GroupsPage()),
-                ),
-                icon: const Icon(Icons.groups),
-                label: const Text('Grupos'),
-              ),
-              if (user.isMaster) ...[
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ImportPage()),
-                  ),
-                  icon: const Icon(Icons.contacts),
-                  label: const Text('Importar contactos'),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SettingsPage()),
-                  ),
-                  icon: const Icon(Icons.settings),
-                  label: const Text('Ajustes'),
-                ),
-              ],
             ],
           ),
         ),
@@ -108,4 +66,3 @@ class HomePage extends ConsumerWidget {
     );
   }
 }
-

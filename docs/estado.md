@@ -69,3 +69,5 @@ Siguiente: paso 31 = marcar grupos en Pendientes, confirmar y reenviar con copyM
 Hecho paso 31: Pendientes marca grupos propuestos, confirma y reenvía con copyMessage + historial. Probado.
 Siguiente: paso 32 = aviso de solapes de miembros entre grupos marcados (en Pendientes y Redactar).
 Pendiente: commit de pasos 29-31 (git add . y git commit -m "Pendientes: bandeja Telegram y reenvío").
+Hecho: Home con dos botones (Funciones, Censo). Censo = pantalla vacía.
+Siguiente: paso 32 = solapes de grupos. Después: Censo (carga de Excel local).
