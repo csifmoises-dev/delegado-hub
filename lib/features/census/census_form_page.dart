@@ -1,0 +1,243 @@
+﻿import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_form_widgets.dart';
+import 'census_options.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_source.dart';
+
+String _two(int n) => n.toString().padLeft(2, '0');
+String _date(DateTime d) => '${_two(d.day)}/${_two(d.month)}/${d.year}';
+String _stamp(DateTime d) => '${_date(d)} ${_two(d.hour)}:${_two(d.minute)}';
+
+class CensusFormPage extends ConsumerStatefulWidget {
+  const CensusFormPage({super.key, required this.person, required this.source});
+
+  final CensusPerson person;
+  final CensusSource source;
+
+  @override
+  ConsumerState<CensusFormPage> createState() => _CensusFormPageState();
+}
+
+class _CensusFormPageState extends ConsumerState<CensusFormPage> {
+  static const _selKeys = [
+    CensusKeys.category,
+    CensusKeys.link,
+    CensusKeys.center,
+    CensusKeys.service,
+    CensusKeys.status,
+    CensusKeys.bajaReason,
+  ];
+
+  late final _name = TextEditingController(text: widget.person.name);
+  late final _dni = TextEditingController(text: widget.person.dni);
+  late final _phone = TextEditingController(text: widget.person.phone);
+  late final _email = TextEditingController(text: widget.person.email);
+  late final Map<String, String> _sel = {
+    for (final k in _selKeys) k: widget.person.get(k),
+  };
+  late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _dni.dispose();
+    _phone.dispose();
+    _email.dispose();
+    super.dispose();
+  }
+
+  List<CensusPerson> get _people =>
+      ref.read(censusProviderFor(widget.source)).people;
+
+  void _setStatus(String v) {
+    setState(() {
+      _sel[CensusKeys.status] = v;
+      if (v == 'BAJA') {
+        if (_bajaDate.isEmpty) _bajaDate = _date(DateTime.now());
+      } else {
+        _sel[CensusKeys.bajaReason] = '';
+        _bajaDate = '';
+      }
+    });
+  }
+
+  Map<String, String> _values() => {
+        CensusKeys.name: _name.text.trim(),
+        CensusKeys.dni: _dni.text.trim().toUpperCase(),
+        CensusKeys.phone: _phone.text.replaceAll(RegExp(r'\s'), ''),
+        CensusKeys.email: _email.text.trim(),
+        ..._sel,
+        CensusKeys.bajaDate: _bajaDate,
+      };
+
+  String? _validate(Map<String, String> v) {
+    if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre';
+    final dni = v[CensusKeys.dni]!;
+    if (dni.isEmpty) return 'Falta el DNI';
+    final dup = _people.any(
+      (x) => x.row != widget.person.row && x.dni.toUpperCase() == dni,
+    );
+    if (dup) return 'Ya existe otra persona con ese DNI';
+    final ph = v[CensusKeys.phone]!;
+    if (ph.isNotEmpty && !RegExp(r'^\d{9}$').hasMatch(ph)) {
+      return 'El teléfono debe tener 9 dígitos';
+    }
+    final em = v[CensusKeys.email]!;
+    if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
+    return null;
+  }
+
+  Future<void> _save() async {
+    final v = _values();
+    final err = _validate(v);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    final changes = {
+      for (final e in v.entries)
+        if (e.value != widget.person.get(e.key)) e.key: e.value,
+    };
+    if (changes.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    changes[CensusKeys.modified] = _stamp(DateTime.now());
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(censusProviderFor(widget.source).notifier)
+          .savePerson(widget.person, changes);
+      messenger.showSnackBar(const SnackBar(content: Text('Guardado en Drive')));
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo guardar: $e';
+      });
+    }
+  }
+
+  Widget _text(String label, TextEditingController c, IconData icon,
+      {TextInputType? type}) {
+    return TextField(
+      controller: c,
+      keyboardType: type,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon),
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  Widget _opt(String label, String key,
+      {bool allowNew = true, List<String>? fixed}) {
+    return CensusOptionField(
+      label: label,
+      value: _sel[key]!,
+      options: fixed ?? optionsFor(_people, key),
+      allowNew: allowNew,
+      onChanged: (v) => setState(() => _sel[key] = v),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final canSave = ref.watch(
+      censusProviderFor(widget.source).select((s) => s.fromGoogle),
+    );
+    final p = widget.person;
+    final isBaja = _sel[CensusKeys.status] == 'BAJA';
+
+    return Scaffold(
+      appBar: AppBar(title: Text(p.name)),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (!canSave)
+                const CensusSection(
+                  title: 'Solo lectura',
+                  children: [
+                    Text('Censo cargado desde archivo: no se puede guardar.'),
+                  ],
+                ),
+              CensusSection(
+                title: 'Datos personales',
+                children: [
+                  _text('Nombre y apellidos', _name, Icons.person),
+                  _text('DNI', _dni, Icons.badge),
+                  _text('Teléfono', _phone, Icons.phone,
+                      type: TextInputType.phone),
+                  _text('Correo', _email, Icons.email,
+                      type: TextInputType.emailAddress),
+                ],
+              ),
+              CensusSection(
+                title: 'Puesto',
+                children: [
+                  _opt('Categoría', CensusKeys.category),
+                  _opt('Vinculación', CensusKeys.link),
+                  _opt('Centro de trabajo', CensusKeys.center),
+                  _opt('Servicio', CensusKeys.service),
+                ],
+              ),
+              CensusSection(
+                title: 'Situación',
+                children: [
+                  CensusOptionField(
+                    label: 'Estado',
+                    value: _sel[CensusKeys.status]!,
+                    options: const ['ACTIVO', 'BAJA'],
+                    allowNew: false,
+                    onChanged: _setStatus,
+                  ),
+                  if (isBaja) _opt('Motivo de baja', CensusKeys.bajaReason),
+                  if (isBaja) Text('Fecha de baja: $_bajaDate'),
+                  Text(
+                    'Alta: ${p.get(CensusKeys.altaDate)}\n'
+                    'Última modificación: ${p.get(CensusKeys.modified)}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!, style: TextStyle(color: cs.error)),
+                ),
+              FilledButton.icon(
+                onPressed: (_saving || !canSave) ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save),
+                label: const Text('Guardar cambios'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

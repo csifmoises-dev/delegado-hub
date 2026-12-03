@@ -74,3 +74,6 @@ Siguiente: paso 32 = solapes de grupos. Después: Censo (carga de Excel local).
 - Hecho: token y canal de Telegram funcionando; envío a canal y pendientes OK; botón Censo abre el archivo de prueba de Drive.
 - Sigue: rellenar el censo con datos reales (solo tras el visto bueno del delegado de protección de datos de CSIF).
 - Abierto: el ID del canal se borró una vez; comprobar que queda guardado y no se pierde.
+Hecho paso 33-34: Censo carga desde Google Sheets (OAuth escritorio, sesión guardada en flutter_secure_storage) con buscador por nombre/DNI. Credenciales en lib/core/security/google_config.dart (fuera de Git).
+Hecho paso 35: ficha editable con desplegables y guardado en Drive (por DNI, solo celdas cambiadas). Siguiente: paso 36 = filtros y listados en pantalla + PDF.
+Abierto: sesión Google caduca a los 7 días en modo "En pruebas"; Android necesitará otro método de inicio de sesión; file_picker fijado en ^10.0.0.

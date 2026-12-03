@@ -62,3 +62,5 @@ env.json
 
 env.json
 env.json
+
+lib/core/security/google_config.dart

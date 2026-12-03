@@ -1,7 +1,6 @@
-﻿// lib/app/home_page.dart
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../features/census/census_page.dart';
+import '../features/census/census_hub_page.dart';
 import '../features/users/app_user.dart';
 import '../features/users/auth_providers.dart';
 import 'functions_page.dart';
@@ -54,7 +53,7 @@ class HomePage extends ConsumerWidget {
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const CensusPage()),
+                  MaterialPageRoute(builder: (_) => const CensusHubPage()),
                 ),
                 icon: const Icon(Icons.badge),
                 label: const Text('Censo'),

@@ -1,4 +1,4 @@
-// lib/features/messages/compose_page.dart
+﻿// lib/features/messages/compose_page.dart
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../channels/channel_sender.dart';
@@ -239,3 +239,4 @@ class _ComposePageState extends State<ComposePage> {
     );
   }
 }
+
