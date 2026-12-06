@@ -50,6 +50,8 @@ class PendingRepository {
     await batch.commit();
   }
 
+  Future<int> count() async => (await _col.count().get()).count ?? 0;
+
   Future<List<PendingEntry>> loadAll() async {
     final s = await _col.get();
     final list = <PendingEntry>[];
@@ -76,6 +78,45 @@ class PendingRepository {
     return list;
   }
 
+  Future<void> _put({
+    required int chatId,
+    required int messageId,
+    required int senderId,
+    required String senderName,
+    required String text,
+    required String fileLabel,
+  }) {
+    final now = DateTime.now();
+    return _col.doc('${chatId}_$messageId').set({
+      'chatId': chatId,
+      'messageId': messageId,
+      'senderId': senderId,
+      'senderName': senderName,
+      'text': text,
+      'fileLabel': fileLabel,
+      'createdAt': Timestamp.fromDate(now),
+      'expiresAt': Timestamp.fromDate(
+        now.add(const Duration(days: pendingDays)),
+      ),
+    });
+  }
+
+  /// Guarda un mensaje ya subido al canal Almacén (compartido desde el móvil).
+  Future<void> addStored({
+    required int chatId,
+    required int messageId,
+    required String text,
+    required String fileLabel,
+    required String author,
+  }) => _put(
+    chatId: chatId,
+    messageId: messageId,
+    senderId: 0,
+    senderName: author,
+    text: text,
+    fileLabel: fileLabel,
+  );
+
   Future<SaveReport> saveNew(
     List<InboxItem> items,
     Set<String> existingIds,
@@ -84,7 +125,6 @@ class PendingRepository {
     final handled = <int>{};
     var saved = 0;
     var full = 0;
-    final now = DateTime.now();
     for (final i in items) {
       final id = pendingId(i);
       if (known.contains(id)) {
@@ -95,18 +135,14 @@ class PendingRepository {
         full++;
         continue;
       }
-      await _col.doc(id).set({
-        'chatId': i.chatId,
-        'messageId': i.messageId,
-        'senderId': i.senderId,
-        'senderName': i.senderName,
-        'text': i.text,
-        'fileLabel': i.fileLabel,
-        'createdAt': Timestamp.fromDate(now),
-        'expiresAt': Timestamp.fromDate(
-          now.add(const Duration(days: pendingDays)),
-        ),
-      });
+      await _put(
+        chatId: i.chatId,
+        messageId: i.messageId,
+        senderId: i.senderId,
+        senderName: i.senderName,
+        text: i.text,
+        fileLabel: i.fileLabel,
+      );
       known.add(id);
       handled.add(i.updateId);
       saved++;

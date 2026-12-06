@@ -3,25 +3,98 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../features/census/census_hub_page.dart';
+import '../features/inbox/share_importer.dart';
+import '../features/inbox/share_receiver.dart';
 import '../features/users/app_user.dart';
+import '../features/users/auth_repository.dart';
 import 'functions_page.dart';
 import 'theme/app_colors.dart';
 import 'theme/csif_logo.dart';
 
 const _functionsEmails = {'csifmoises@gmail.com'};
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.user});
 
   final AppUser user;
 
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  bool _busy = false;
+
   bool get _canUseFunctions =>
-      kDebugMode || _functionsEmails.contains(user.email.trim().toLowerCase());
+      kDebugMode ||
+      _functionsEmails.contains(widget.user.email.trim().toLowerCase());
+
+  @override
+  void initState() {
+    super.initState();
+    ShareReceiver.listen(_checkShared);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkShared());
+  }
+
+  @override
+  void dispose() {
+    ShareReceiver.stop();
+    super.dispose();
+  }
+
+  Future<void> _checkShared() async {
+    if (_busy || !ShareReceiver.supported) return;
+    _busy = true;
+    try {
+      while (mounted) {
+        final items = await ShareReceiver.take();
+        if (items.isEmpty || !mounted) break;
+        await _handle(items);
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _handle(List<SharedItem> items) async {
+    final messenger = ScaffoldMessenger.of(context);
+    String msg;
+    if (!_canUseFunctions) {
+      msg = 'Tu cuenta no puede añadir pendientes.';
+    } else {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Subiendo a pendientes...'),
+          duration: Duration(minutes: 2),
+        ),
+      );
+      try {
+        msg = await importShared(items, widget.user.name);
+      } catch (e) {
+        msg = 'Error: $e';
+      }
+    }
+    await ShareReceiver.clear();
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 6)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final user = widget.user;
     return Scaffold(
-      appBar: AppBar(title: const Text('CSIF · AGS Sur de Sevilla')),
+      appBar: AppBar(
+        title: const Text('CSIF · AGS Sur de Sevilla'),
+        actions: [
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            icon: const Icon(Icons.logout),
+            onPressed: () => AuthRepository().signOut(),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

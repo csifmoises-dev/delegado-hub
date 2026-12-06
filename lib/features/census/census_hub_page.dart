@@ -1,6 +1,6 @@
-﻿import 'package:material_ui/material_ui.dart';
+// lib/features/census/census_hub_page.dart
+import 'package:material_ui/material_ui.dart';
 
-import 'census_google.dart';
 import 'census_page.dart';
 import 'census_source.dart';
 
@@ -10,26 +10,7 @@ class CensusHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Censo'),
-        actions: [
-          IconButton(
-            tooltip: 'Cambiar cuenta de Google',
-            icon: const Icon(Icons.switch_account),
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              await signOutGoogle();
-              messenger.showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Sesión olvidada. Al abrir un censo se pedirá iniciar sesión.',
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Censo')),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),
