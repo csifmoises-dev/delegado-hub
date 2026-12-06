@@ -8,7 +8,7 @@ App de difusión de mensajes y gestión de censos para delegados de CSIF (AGS Su
 - Windows 11, VS Code. Carpeta: C:\Programacion\GrupoDifusion\delegado_hub (ejecutar los comandos siempre desde aquí).
 - Flutter 3.50.1, Git, Android Studio, Visual Studio, Node.js, firebase-tools, flutterfire_cli.
 - Firebase: proyecto delegado-hub-csif (Auth, Firestore en Europa, Hosting). Usar siempre --project delegado-hub-csif.
-- Web: https://delegado-hub-csif.web.app (compilada con --pwa-strategy=none para evitar caché vieja).
+- Web: https://delegado-hub-csif.web.app (compilada con --pwa-strategy=none). firebase.json lleva Cache-Control no-cache para html, js y json: la web se actualiza sola al abrir y no pierde la sesión.
 - Secretos fuera de Git: env.json, lib/core/security/google_config.dart, token del bot.
 - GitHub: repositorio privado.
 - Los comandos de PowerShell con function W se pegan en la terminal, nunca dentro de un archivo.
@@ -17,11 +17,13 @@ App de difusión de mensajes y gestión de censos para delegados de CSIF (AGS Su
 flutter pub get; if ($?) { flutter build web --release --pwa-strategy=none }; if ($?) { firebase deploy --only hosting --project delegado-hub-csif }; if ($?) { flutter build apk --release --dart-define-from-file=env.json }; if ($?) { flutter build windows --release --dart-define-from-file=env.json }; if ($?) { git add .; git commit -m "Actualizacion"; git push }
 - APK: build\app\outputs\flutter-apk\app-release.apk
 - Reglas de Firestore: firebase deploy --only firestore:rules --project delegado-hub-csif
+- Probar en el móvil con cable: flutter run --dart-define-from-file=env.json
 - Tras cambiar Apps Script: Implementar > Gestionar implementaciones > lápiz > Nueva versión > Implementar.
 - iPhone: abrir la web en Safari > Compartir > Añadir a pantalla de inicio.
 
 ## Hecho
 - Tema y logo CSIF en lib/app/theme/. Login con roles Master y Delegado.
+- Pantalla principal: botón Cerrar sesión arriba a la derecha, con confirmación ("¿Seguro que quieres cerrar sesión?"). Quitado "Cambiar cuenta de Google" del Censo.
 - Contactos: importar CSV, unificar nombres, opciones por categoría. Grupos con criterios, miembros por grupo, canal de Telegram e invitación.
 - Difusión: Redactar (varios grupos, adjuntos JPG/PNG/PDF, máximo 10), envío por Telegram, WhatsApp semiautomático, historial (últimos 100).
 - Censos: AGS Sur (pequeño, Censo_PRUEBA) y General CSIF Sevilla (grande), vinculados a Google Sheets. En web usan Apps Script con login Firebase; en Windows/Android, OAuth directo.
@@ -34,13 +36,13 @@ flutter pub get; if ($?) { flutter build web --release --pwa-strategy=none }; if
 - pasarAContactos_ corregido: lo guardado desde la app va siempre a Notes; el texto libre previo se anota en AVISOS.
 - Desempleados: etiqueta ASIDUOS renombrada a DESEMPLEADOS. En la agenda, centro DESEMPLEADOS y sin prefijo "DESEMPLEADO - " en el nombre (DesempleadosAgenda.gs). Laura Aguado, Claudia Alarcón y Carmen Jiménez salen de la etiqueta con su centro original (RestaurarExcluidos.gs, ya ejecutado). DESEMPLEADOS añadido a LISTAS.
 - Pendientes en Firestore (colección pending): solo referencia y texto, máximo 50, caducan a los 7 días (borrado sin aviso al abrir la pantalla), se borran al enviarse sin fallos. Cualquier delegado puede enviar o descartar. Reenvío con copyMessage. Reglas de Firestore con pending.
-- Compartir desde WhatsApp Business a la app (Android): MainActivity.kt, AndroidManifest.xml, share_receiver.dart, share_importer.dart. Sube al canal privado Almacén (el bot es administrador) y guarda la referencia en pending.
-- Funciones activo en web/APK para csifmoises@gmail.com (en local para todos). Botón Cerrar sesión arriba a la derecha en la pantalla principal; quitado "Cambiar cuenta de Google" del Censo.
+- Compartir desde WhatsApp Business a la app (Android): MainActivity.kt, AndroidManifest.xml, share_receiver.dart, share_importer.dart. Sube al canal privado Almacén (el bot es administrador) y guarda la referencia en pending. Comprobado: compartir y verlo en Pendientes.
+- Funciones activo en web/APK para csifmoises@gmail.com (en local para todos).
 - Móvil: modo inmersivo (botones del sistema ocultos).
 
 ## Siguiente: Funciones (difusión)
-1. Diagnosticar el error al abrir Pendientes tras compartir (pegar el texto exacto). Comprobar reglas de Firestore publicadas y token del bot en Ajustes.
-2. Probar el flujo completo: compartir desde WhatsApp Business, ver en Pendientes, enviar a un grupo de prueba, comprobar que desaparece. A los 7 días, comprobar que copyMessage sigue valiendo.
+1. Pie de foto al compartir: WhatsApp no deja poner pie a una foto o PDF al compartir, así que los grupos no se eligen solos. Solución a definir (ver Abiertos).
+2. Probar el flujo completo: compartir, ver en Pendientes, enviar a un grupo de prueba, comprobar que desaparece. A los 7 días, comprobar que copyMessage sigue valiendo.
 3. Aviso de solapes de miembros entre grupos marcados (Redactar y Pendientes).
 4. Crear usuarios Delegado para compañeros y decidir si Funciones se abre a todos en web y APK.
 5. Etiquetas de envío y detección de grupo por texto del cartel: revisar que funcionan.
@@ -53,7 +55,7 @@ flutter pub get; if ($?) { flutter build web --release --pwa-strategy=none }; if
 - Comprobar que Alta.gs y la sincronización aceptan fichas sin DNI.
 
 ## Abiertos
-- Error al entrar en Pendientes tras compartir: falta el texto exacto del error.
+- Pendientes sin pie: al compartir una foto o PDF no hay texto, y proposeGroups elige grupos por el texto. Opciones: pedir el pie en la app al compartir, o añadirlo en Pendientes antes de enviar, o leer el cartel.
 - Login web que se queda "pensando" tras compilar: probar en incógnito o pasar la consola (F12) y los archivos main.dart, router.dart, app.dart, auth_repository.dart y la pantalla de login.
 - 32 desempleados de la agenda no están en el censo AGS Sur (ninguno coincide por teléfono; el alta pide DNI). Decidir: alta a mano con "Nuevo afiliado" o cruce por nombre.
 - Hoja CONTACTOS desfasada respecto a la agenda real (faltan contactos recientes).
@@ -72,3 +74,4 @@ flutter pub get; if ($?) { flutter build web --release --pwa-strategy=none }; if
 2. Escribe: "Continuamos. Lee estado.md y dime el siguiente paso."
 3. Si vas a tocar el censo, adjunta antes lib/features/census/ y los .gs que cambies. Quita la API_KEY.
 4. Al cerrar cada paso, pega aquí 3 líneas: hecho, siguiente y abiertos.
+5. Siguienet paso quiero que la app reconozca el cartel para elegir los grupos a los que difundirlos.
