@@ -1,4 +1,7 @@
-﻿import 'package:flutter/material.dart';
+﻿// lib/features/census/census_form_widgets.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_search.dart';
 
 class CensusSection extends StatelessWidget {
   const CensusSection({super.key, required this.title, required this.children});
@@ -14,7 +17,7 @@ class CensusSection extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 14),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cs.primary.withOpacity(0.15)),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.15)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -23,10 +26,8 @@ class CensusSection extends StatelessWidget {
           children: [
             Text(
               title,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: cs.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             LayoutBuilder(
@@ -66,65 +67,177 @@ class CensusOptionField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final bool allowNew;
 
-  static const _newKey = '__new__';
-
-  Future<String?> _ask(BuildContext context) {
-    final ctrl = TextEditingController();
-    return showDialog<String>(
+  Future<void> _open(BuildContext context) async {
+    final items = <String>{...options};
+    if (value.isNotEmpty) items.add(value);
+    final list = items.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final result = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Nuevo valor: $label'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, ctrl.text.trim()),
-            child: const Text('Añadir'),
-          ),
-        ],
+      builder: (_) => _SearchDialog(
+        label: label,
+        options: list,
+        selected: value,
+        allowNew: allowNew,
       ),
     );
+    if (result != null) onChanged(result);
   }
 
   @override
   Widget build(BuildContext context) {
-    final items = <String>{...options};
-    if (value.isNotEmpty) items.add(value);
-    return DropdownButtonFormField<String>(
-      key: ValueKey('$label|$value'),
-      initialValue: value,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _open(context),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          suffixIcon: const Icon(Icons.search),
+        ),
+        child: Text(
+          value.isEmpty ? '(sin indicar)' : value,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
-      items: [
-        const DropdownMenuItem(value: '', child: Text('(sin indicar)')),
-        for (final o in items)
-          DropdownMenuItem(
-            value: o,
-            child: Text(o, overflow: TextOverflow.ellipsis),
-          ),
-        if (allowNew)
-          const DropdownMenuItem(
-            value: _newKey,
-            child: Text('+ Añadir nuevo valor…'),
-          ),
+    );
+  }
+}
+
+class _SearchDialog extends StatefulWidget {
+  const _SearchDialog({
+    required this.label,
+    required this.options,
+    required this.selected,
+    required this.allowNew,
+  });
+
+  final String label;
+  final List<String> options;
+  final String selected;
+  final bool allowNew;
+
+  @override
+  State<_SearchDialog> createState() => _SearchDialogState();
+}
+
+class _SearchDialogState extends State<_SearchDialog> {
+  final _ctrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  List<String> get _visible {
+    final tokens = foldText(_query)
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return widget.options;
+    return widget.options.where((o) {
+      final hay = foldText(o);
+      return tokens.every(hay.contains);
+    }).toList();
+  }
+
+  bool get _canAdd {
+    final q = _query.trim();
+    if (!widget.allowNew || q.isEmpty) return false;
+    return !widget.options.any((o) => o.toLowerCase() == q.toLowerCase());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    final desktop = MediaQuery.of(context).size.width > 600;
+    final cs = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text(widget.label),
+      content: SizedBox(
+        width: 380,
+        height: 360,
+        child: Column(
+          children: [
+            TextField(
+              controller: _ctrl,
+              autofocus: desktop,
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: widget.allowNew
+                    ? 'Buscar o escribir uno nuevo...'
+                    : 'Buscar...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _ctrl.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(
+                children: [
+                  if (_canAdd)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(Icons.add_circle, color: cs.primary),
+                      title: Text(
+                        'Añadir "${_query.trim()}" como valor nuevo',
+                        style: TextStyle(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onTap: () => Navigator.pop(context, _query.trim()),
+                    ),
+                  if (_query.isEmpty)
+                    ListTile(
+                      dense: true,
+                      title: const Text('(sin indicar)'),
+                      selected: widget.selected.isEmpty,
+                      onTap: () => Navigator.pop(context, ''),
+                    ),
+                  for (final o in visible)
+                    ListTile(
+                      dense: true,
+                      title: Text(o),
+                      selected: o == widget.selected,
+                      trailing: o == widget.selected
+                          ? const Icon(Icons.check)
+                          : null,
+                      onTap: () => Navigator.pop(context, o),
+                    ),
+                  if (visible.isEmpty && !_canAdd)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: Text('Sin resultados')),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
       ],
-      onChanged: (v) async {
-        if (v == null) return;
-        if (v != _newKey) {
-          onChanged(v);
-          return;
-        }
-        final n = await _ask(context);
-        if (n != null && n.isNotEmpty) onChanged(n);
-      },
     );
   }
 }

@@ -1,5 +1,6 @@
 // lib/features/messages/history_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'history_repository.dart';
 
 String _fmt(DateTime? d) {
@@ -21,8 +22,7 @@ class HistoryPage extends StatelessWidget {
         stream: _repo.watchRecent(),
         builder: (context, snap) {
           if (snap.hasError) {
-            return const Center(
-                child: Text('No se pudo cargar el historial.'));
+            return const Center(child: Text('No se pudo cargar el historial.'));
           }
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -35,7 +35,11 @@ class HistoryPage extends StatelessWidget {
             children: [
               for (final e in items)
                 ListTile(
-                  title: Text(e.text, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  title: Text(
+                    e.text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   subtitle: Text(
                     '${_fmt(e.sentAt)} · ${e.author}\n'
                     '${e.results.entries.map((r) => "${r.value ? "✔" : "✘"} ${r.key}").join("  ")}',

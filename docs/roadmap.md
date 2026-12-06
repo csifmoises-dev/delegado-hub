@@ -1,0 +1,2 @@
+- Paso A: listados PDF desde el censo (filtros + descarga/compartir).
+- Paso B: sincronización censo → Google Contactos (People API, OAuth con csifagsss@gmail.com).

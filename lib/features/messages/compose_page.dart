@@ -1,6 +1,7 @@
 ﻿// lib/features/messages/compose_page.dart
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../channels/channel_sender.dart';
 import '../channels/telegram_sender.dart';
 import '../channels/whatsapp_share_sender.dart';
@@ -48,24 +49,22 @@ class _ComposePageState extends State<ComposePage> {
 
   Future<void> _pick() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
-        allowMultiple: true,
-        withData: true,
       );
-      if (result == null) return;
+      if (picked.isEmpty) return; // canceló
       var skipped = false;
-      setState(() {
-        for (final f in result.files) {
-          if (f.bytes == null) continue;
-          if (_files.length >= _maxFiles) {
-            skipped = true;
-            break;
-          }
-          _files.add(Attachment(name: f.name, bytes: f.bytes!));
+      for (final f in picked) {
+        if (_files.length >= _maxFiles) {
+          skipped = true;
+          break;
         }
-      });
+        final bytes = await f.readAsBytes();
+        _files.add(Attachment(name: f.name, bytes: bytes));
+      }
+      if (!mounted) return;
+      setState(() {});
       if (skipped) _toast('Máximo $_maxFiles archivos.');
     } catch (_) {
       _toast('No se pudo leer el archivo.');
@@ -73,8 +72,10 @@ class _ComposePageState extends State<ComposePage> {
   }
 
   Future<void> _whatsapp() async {
-    final r = await WhatsappShareSender()
-        .send(OutgoingMessage(text: _text.text), '');
+    final r = await WhatsappShareSender().send(
+      OutgoingMessage(text: _text.text),
+      '',
+    );
     if (!r.ok) _toast(r.error ?? 'Error');
   }
 
@@ -130,7 +131,7 @@ class _ComposePageState extends State<ComposePage> {
                 child: Image.memory(
                   f.bytes,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.image),
+                  errorBuilder: (_, _, _) => const Icon(Icons.image),
                 ),
               )
             : const Icon(Icons.picture_as_pdf, size: 32),
@@ -154,13 +155,16 @@ class _ComposePageState extends State<ComposePage> {
         stream: _repo.watchAll(),
         builder: (context, snap) {
           if (snap.hasError) {
-            return const Center(child: Text('No se pudieron cargar los grupos.'));
+            return const Center(
+              child: Text('No se pudieron cargar los grupos.'),
+            );
           }
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           final groups = snap.data!;
-          final canSend = !_sending &&
+          final canSend =
+              !_sending &&
               (len > 0 || _files.isNotEmpty) &&
               len <= telegramMaxText &&
               _selected.isNotEmpty;
@@ -191,25 +195,28 @@ class _ComposePageState extends State<ComposePage> {
               ),
               for (var i = 0; i < _files.length; i++) _fileTile(i),
               const SizedBox(height: 16),
-              const Text('Enviar a:',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text(
+                'Enviar a:',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
               for (final g in groups)
                 CheckboxListTile(
                   dense: true,
                   controlAffinity: ListTileControlAffinity.leading,
                   value: _selected.contains(g.id),
                   title: Text(g.name),
-                  subtitle:
-                      g.telegramChatId.isEmpty ? const Text('Sin canal') : null,
+                  subtitle: g.telegramChatId.isEmpty
+                      ? const Text('Sin canal')
+                      : null,
                   onChanged: g.telegramChatId.isEmpty
                       ? null
                       : (on) => setState(() {
-                            if (on == true) {
-                              _selected.add(g.id);
-                            } else {
-                              _selected.remove(g.id);
-                            }
-                          }),
+                          if (on == true) {
+                            _selected.add(g.id);
+                          } else {
+                            _selected.remove(g.id);
+                          }
+                        }),
                 ),
               const SizedBox(height: 16),
               Wrap(
@@ -239,4 +246,3 @@ class _ComposePageState extends State<ComposePage> {
     );
   }
 }
-

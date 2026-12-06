@@ -1,5 +1,6 @@
 // lib/features/settings/settings_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../channels/channel_sender.dart';
 import '../channels/telegram_sender.dart';
 import 'bot_token_store.dart';
@@ -16,11 +17,13 @@ class _SettingsPageState extends State<SettingsPage> {
   final _token = TextEditingController();
   final _chat = TextEditingController();
   bool _busy = false;
+  bool _loaded = false;
+  bool _hasSaved = false;
 
   @override
   void initState() {
     super.initState();
-    _loadToken();
+    _load();
   }
 
   @override
@@ -35,18 +38,30 @@ class _SettingsPageState extends State<SettingsPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _loadToken() async {
+  Future<void> _load() async {
     try {
       final t = await _store.read();
-      if (mounted) setState(() => _token.text = t);
+      final c = await _store.readChat();
+      if (!mounted) return;
+      setState(() {
+        _token.text = t;
+        _chat.text = c;
+        _hasSaved = t.isNotEmpty;
+        _loaded = true;
+      });
     } catch (_) {
-      _toast('No se pudo leer el token guardado.');
+      _toast('No se pudo leer el almacén seguro. No se guardará nada.');
     }
   }
 
   Future<void> _saveToken() async {
     try {
-      await _store.save(_token.text);
+      final ok = await _store.save(_token.text);
+      if (!ok) {
+        _toast('El token está vacío: no se guarda.');
+        return;
+      }
+      if (mounted) setState(() => _hasSaved = true);
       _toast('Token guardado en este dispositivo');
     } catch (_) {
       _toast('No se pudo guardar el token.');
@@ -71,8 +86,18 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Bot de Telegram',
-              style: TextStyle(fontWeight: FontWeight.bold)),
+          const Text(
+            'Bot de Telegram',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            !_loaded
+                ? 'Leyendo token guardado…'
+                : _hasSaved
+                ? 'Hay un token guardado en este dispositivo.'
+                : 'No hay token guardado en este dispositivo.',
+          ),
           const SizedBox(height: 8),
           TextField(
             controller: _token,
@@ -83,16 +108,19 @@ class _SettingsPageState extends State<SettingsPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
-              onPressed: _saveToken,
+              onPressed: _loaded ? _saveToken : null,
               child: const Text('Guardar token'),
             ),
           ),
           const SizedBox(height: 24),
-          const Text('Mensaje de prueba',
-              style: TextStyle(fontWeight: FontWeight.bold)),
+          const Text(
+            'Mensaje de prueba',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
           TextField(
             controller: _chat,
+            onChanged: (v) => _loaded ? _store.saveChat(v) : null,
             decoration: const InputDecoration(
               labelText: 'ID del canal de prueba (-100... o @canal)',
             ),

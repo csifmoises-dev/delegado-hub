@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 
 Future<String?> showMergeDialog(
   BuildContext context,
@@ -7,10 +7,8 @@ Future<String?> showMergeDialog(
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _MergeDialog(
-      values: values,
-      suggested: suggested ?? values.first,
-    ),
+    builder: (_) =>
+        _MergeDialog(values: values, suggested: suggested ?? values.first),
   );
 }
 

@@ -1,6 +1,8 @@
-﻿import 'package:flutter/material.dart';
+﻿// lib/features/census/census_tile.dart
+import 'package:material_ui/material_ui.dart';
 
 import 'census_person.dart';
+import 'census_quick_actions.dart';
 
 class CensusTile extends StatelessWidget {
   const CensusTile({super.key, required this.person, required this.onTap});
@@ -39,7 +41,7 @@ class CensusTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cs.primary.withOpacity(0.15)),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.15)),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -63,8 +65,9 @@ class CensusTile extends StatelessWidget {
                       children: [
                         Text(
                           person.name,
-                          style: text.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         if (contact.isNotEmpty)
                           Text(contact, style: text.bodySmall),
@@ -74,9 +77,10 @@ class CensusTile extends StatelessWidget {
                   if (!person.isActive)
                     Chip(
                       label: const Text('BAJA'),
-                      backgroundColor: cs.secondary.withOpacity(0.15),
+                      backgroundColor: cs.secondary.withValues(alpha: 0.15),
                       visualDensity: VisualDensity.compact,
                     ),
+                  CensusQuickActions(phone: person.phone),
                   Icon(Icons.chevron_right, color: cs.primary),
                 ],
               ),
@@ -93,7 +97,7 @@ class CensusTile extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: cs.primary.withOpacity(0.08),
+                          color: cs.primary.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(t, style: text.labelMedium),

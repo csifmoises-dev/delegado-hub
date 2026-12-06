@@ -1,7 +1,9 @@
 ﻿// lib/features/contacts/import_page.dart
 import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'category_section.dart';
 import 'category_stats.dart';
 import 'contact_cleaner.dart';
@@ -59,7 +61,8 @@ class _ImportPageState extends State<ImportPage> {
 
   List<String> _sorted(Iterable<String?> values) {
     final set = values.whereType<String>().where((v) => v.isNotEmpty).toSet();
-    return set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return set.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
   }
 
   Future<void> _saveOptions(List<Contact> contacts) async {
@@ -78,17 +81,12 @@ class _ImportPageState extends State<ImportPage> {
 
   Future<void> _pick() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final file = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['csv'],
-        withData: true,
       );
-      if (result == null) return;
-      final bytes = result.files.single.bytes;
-      if (bytes == null) {
-        setState(() => _error = 'No se pudo leer el archivo.');
-        return;
-      }
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
       final text = utf8.decode(bytes, allowMalformed: true);
       setState(() {
         _raw = parseContacts(text);
@@ -163,14 +161,26 @@ class _ImportPageState extends State<ImportPage> {
               Expanded(
                 child: ListView(
                   children: [
-                    ..._category('Etiquetas', catLabels,
-                        countValues(contacts.expand((c) => c.labels))),
-                    ..._category('Centros', catCenter,
-                        countValues(contacts.map((c) => c.center))),
-                    ..._category('Puestos', catPosition,
-                        countValues(contacts.map((c) => c.position))),
-                    ..._category('Contrato / Situación', catContract,
-                        countValues(contacts.map((c) => c.contract))),
+                    ..._category(
+                      'Etiquetas',
+                      catLabels,
+                      countValues(contacts.expand((c) => c.labels)),
+                    ),
+                    ..._category(
+                      'Centros',
+                      catCenter,
+                      countValues(contacts.map((c) => c.center)),
+                    ),
+                    ..._category(
+                      'Puestos',
+                      catPosition,
+                      countValues(contacts.map((c) => c.position)),
+                    ),
+                    ..._category(
+                      'Contrato / Situación',
+                      catContract,
+                      countValues(contacts.map((c) => c.contract)),
+                    ),
                   ],
                 ),
               ),
@@ -181,4 +191,3 @@ class _ImportPageState extends State<ImportPage> {
     );
   }
 }
-

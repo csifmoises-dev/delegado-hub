@@ -1,5 +1,8 @@
-﻿import 'package:flutter/material.dart';
+﻿// lib/app/home_page.dart
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../features/census/census_hub_page.dart';
 import '../features/users/app_user.dart';
 import '../features/users/auth_providers.dart';
@@ -25,40 +28,48 @@ class HomePage extends ConsumerWidget {
           ),
         ],
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CsifLogo(size: 140),
-              const SizedBox(height: 24),
-              Text(
-                'Hola, ${user.name}',
-                style: const TextStyle(
-                  color: AppColors.green,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CsifLogo(size: 140),
+                const SizedBox(height: 24),
+                Text(
+                  'Hola, ${user.name}',
+                  style: const TextStyle(
+                    color: AppColors.green,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(user.isMaster ? 'Rol: Master' : 'Rol: Delegado'),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => FunctionsPage(user: user)),
+                const SizedBox(height: 8),
+                Text(user.isMaster ? 'Rol: Master' : 'Rol: Delegado'),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: kDebugMode
+                      ? () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => FunctionsPage(user: user),
+                          ),
+                        )
+                      : null,
+                  icon: const Icon(Icons.apps),
+                  label: Text(
+                    kDebugMode ? 'Funciones' : 'Funciones (solo en local)',
+                  ),
                 ),
-                icon: const Icon(Icons.apps),
-                label: const Text('Funciones'),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const CensusHubPage()),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CensusHubPage()),
+                  ),
+                  icon: const Icon(Icons.badge),
+                  label: const Text('Censo'),
                 ),
-                icon: const Icon(Icons.badge),
-                label: const Text('Censo'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

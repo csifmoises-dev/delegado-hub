@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "es.csif.delegado_hub"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36   
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

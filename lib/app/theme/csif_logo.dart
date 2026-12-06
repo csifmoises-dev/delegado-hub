@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 
 class CsifLogo extends StatelessWidget {
   const CsifLogo({super.key, this.size = 160});

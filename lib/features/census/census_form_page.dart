@@ -1,10 +1,13 @@
-﻿import 'package:flutter/material.dart';
+﻿// lib/features/census/census_form_page.dart
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'census_form_widgets.dart';
+import 'census_lists.dart';
 import 'census_options.dart';
 import 'census_person.dart';
 import 'census_providers.dart';
+import 'census_proxy.dart';
 import 'census_source.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
@@ -30,6 +33,12 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     CensusKeys.status,
     CensusKeys.bajaReason,
   ];
+  static const _listKeys = {
+    CensusKeys.category,
+    CensusKeys.link,
+    CensusKeys.center,
+    CensusKeys.service,
+  };
 
   late final _name = TextEditingController(text: widget.person.name);
   late final _dni = TextEditingController(text: widget.person.dni);
@@ -39,8 +48,17 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     for (final k in _selKeys) k: widget.person.get(k),
   };
   late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
+  Map<String, List<String>> _saved = {};
   bool _saving = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    loadSavedLists(widget.source.sheetId).then((m) {
+      if (mounted) setState(() => _saved = m);
+    });
+  }
 
   @override
   void dispose() {
@@ -67,13 +85,13 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   }
 
   Map<String, String> _values() => {
-        CensusKeys.name: _name.text.trim(),
-        CensusKeys.dni: _dni.text.trim().toUpperCase(),
-        CensusKeys.phone: _phone.text.replaceAll(RegExp(r'\s'), ''),
-        CensusKeys.email: _email.text.trim(),
-        ..._sel,
-        CensusKeys.bajaDate: _bajaDate,
-      };
+    CensusKeys.name: _name.text.trim(),
+    CensusKeys.dni: _dni.text.trim().toUpperCase(),
+    CensusKeys.phone: _phone.text.replaceAll(RegExp(r'\s'), ''),
+    CensusKeys.email: _email.text.trim(),
+    ..._sel,
+    CensusKeys.bajaDate: _bajaDate,
+  };
 
   String? _validate(Map<String, String> v) {
     if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre';
@@ -118,7 +136,9 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       await ref
           .read(censusProviderFor(widget.source).notifier)
           .savePerson(widget.person, changes);
-      messenger.showSnackBar(const SnackBar(content: Text('Guardado en Drive')));
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Guardado en Drive')),
+      );
       nav.pop();
     } catch (e) {
       if (!mounted) return;
@@ -129,8 +149,27 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     }
   }
 
-  Widget _text(String label, TextEditingController c, IconData icon,
-      {TextInputType? type}) {
+  Future<void> _remember(String key, String v, List<String> current) async {
+    if (!_listKeys.contains(key) || v.isEmpty) return;
+    final known = current.any((o) => o.toLowerCase() == v.toLowerCase());
+    if (known) return;
+    setState(
+      () => _saved = {
+        ..._saved,
+        key: [...(_saved[key] ?? []), v],
+      },
+    );
+    try {
+      await addValueProxy(widget.source.sheetId, key, v);
+    } catch (_) {}
+  }
+
+  Widget _text(
+    String label,
+    TextEditingController c,
+    IconData icon, {
+    TextInputType? type,
+  }) {
     return TextField(
       controller: c,
       keyboardType: type,
@@ -144,14 +183,25 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     );
   }
 
-  Widget _opt(String label, String key,
-      {bool allowNew = true, List<String>? fixed}) {
+  Widget _opt(
+    String label,
+    String key, {
+    bool allowNew = true,
+    List<String>? fixed,
+  }) {
+    final options = mergeOptions(
+      fixed ?? optionsFor(_people, key),
+      _saved[key] ?? const [],
+    );
     return CensusOptionField(
       label: label,
       value: _sel[key]!,
-      options: fixed ?? optionsFor(_people, key),
+      options: options,
       allowNew: allowNew,
-      onChanged: (v) => setState(() => _sel[key] = v),
+      onChanged: (v) {
+        setState(() => _sel[key] = v);
+        _remember(key, v, options);
+      },
     );
   }
 
@@ -184,10 +234,18 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                 children: [
                   _text('Nombre y apellidos', _name, Icons.person),
                   _text('DNI', _dni, Icons.badge),
-                  _text('Teléfono', _phone, Icons.phone,
-                      type: TextInputType.phone),
-                  _text('Correo', _email, Icons.email,
-                      type: TextInputType.emailAddress),
+                  _text(
+                    'Teléfono',
+                    _phone,
+                    Icons.phone,
+                    type: TextInputType.phone,
+                  ),
+                  _text(
+                    'Correo',
+                    _email,
+                    Icons.email,
+                    type: TextInputType.emailAddress,
+                  ),
                 ],
               ),
               CensusSection(

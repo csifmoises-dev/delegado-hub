@@ -1,5 +1,6 @@
 // lib/features/channels/telegram_sender.dart
 import 'package:dio/dio.dart';
+
 import 'channel_sender.dart';
 
 const telegramMaxText = 4096;
@@ -15,26 +16,33 @@ class TelegramSender implements ChannelSender {
 
   Future<SendResult> _call(String method, Object data) async {
     try {
-      await _dio.post('https://api.telegram.org/bot$_token/$method', data: data);
+      await _dio.post(
+        'https://api.telegram.org/bot$_token/$method',
+        data: data,
+      );
       return const SendResult.ok();
     } on DioException catch (e) {
       final body = e.response?.data;
       final desc = body is Map ? body['description'] : null;
       return SendResult.fail(
-          desc is String ? 'Telegram: $desc' : 'No se pudo conectar con Telegram.');
+        desc is String
+            ? 'Telegram: $desc'
+            : 'No se pudo conectar con Telegram.',
+      );
     } catch (_) {
       return const SendResult.fail('Error inesperado al enviar.');
     }
   }
 
-  Future<SendResult> _sendFile(
-      String chat, Attachment file, String? caption) {
+  Future<SendResult> _sendFile(String chat, Attachment file, String? caption) {
     final isPhoto = file.isImage && file.bytes.length <= _telegramMaxPhoto;
     final form = FormData.fromMap({
       'chat_id': chat,
-      if (caption != null) 'caption': caption,
-      (isPhoto ? 'photo' : 'document'):
-          MultipartFile.fromBytes(file.bytes, filename: file.name),
+      'caption': ?caption,
+      (isPhoto ? 'photo' : 'document'): MultipartFile.fromBytes(
+        file.bytes,
+        filename: file.name,
+      ),
     });
     return _call(isPhoto ? 'sendPhoto' : 'sendDocument', form);
   }
@@ -50,7 +58,8 @@ class TelegramSender implements ChannelSender {
     }
     if (text.length > telegramMaxText) {
       return SendResult.fail(
-          'El texto supera $telegramMaxText caracteres (${text.length}).');
+        'El texto supera $telegramMaxText caracteres (${text.length}).',
+      );
     }
     if (files.isEmpty) {
       if (text.isEmpty) return const SendResult.fail('El mensaje está vacío.');

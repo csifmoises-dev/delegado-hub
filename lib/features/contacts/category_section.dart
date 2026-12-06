@@ -1,5 +1,6 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+
 import 'merge_dialog.dart';
 
 class CategorySection extends StatefulWidget {
@@ -35,9 +36,8 @@ class _CategorySectionState extends State<CategorySection> {
         .join('\n');
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Lista copiada')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Lista copiada')));
   }
 
   @override

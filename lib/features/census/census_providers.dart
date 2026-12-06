@@ -48,10 +48,10 @@ class CensusNotifier extends Notifier<CensusState> {
   }
 
   Future<void> loadFromGoogle() => _run(
-        'Google Drive',
-        () async => censusFromRows(await fetchCensusRows(source.sheetId)),
-        fromGoogle: true,
-      );
+    'Google Drive',
+    () async => censusFromRows(await fetchCensusRows(source.sheetId)),
+    fromGoogle: true,
+  );
 
   Future<void> autoLoad() async {
     if (state.people.isNotEmpty || state.loading) return;
@@ -59,25 +59,24 @@ class CensusNotifier extends Notifier<CensusState> {
   }
 
   Future<void> pickAndLoad() async {
-    final r = await FilePicker.platform.pickFiles(
+    final result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['xlsx', 'ods'],
-      withData: true,
     );
-    if (r == null || r.files.isEmpty) return;
-    final f = r.files.first;
-    final bytes = f.bytes;
-    if (bytes == null) {
+
+    if (result.isEmpty) return;
+
+    final file = result.first;
+
+    try {
+      final bytes = await file.readAsBytes();
+      await _run(file.name, () async => readCensus(bytes));
+    } catch (_) {
       state = const CensusState(error: 'No se pudo leer el archivo');
-      return;
     }
-    await _run(f.name, () async => readCensus(bytes));
   }
 
-  Future<void> savePerson(
-    CensusPerson p,
-    Map<String, String> changes,
-  ) async {
+  Future<void> savePerson(CensusPerson p, Map<String, String> changes) async {
     await saveCensusRow(source.sheetId, p, changes);
     final updated = CensusPerson(row: p.row, values: {...p.values, ...changes});
     state = CensusState(
@@ -92,10 +91,7 @@ final _providers = <String, NotifierProvider<CensusNotifier, CensusState>>{};
 
 NotifierProvider<CensusNotifier, CensusState> censusProviderFor(
   CensusSource s,
-) =>
-    _providers.putIfAbsent(
-      s.sheetId,
-      () => NotifierProvider<CensusNotifier, CensusState>(
-        () => CensusNotifier(s),
-      ),
-    );
+) => _providers.putIfAbsent(
+  s.sheetId,
+  () => NotifierProvider<CensusNotifier, CensusState>(() => CensusNotifier(s)),
+);

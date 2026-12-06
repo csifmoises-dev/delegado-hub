@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 
 import 'census_google.dart';
 import 'census_page.dart';
@@ -63,13 +63,13 @@ class _CensusButton extends StatelessWidget {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: cs.primary.withOpacity(0.25)),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.25)),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => CensusPage(source: source)),
-        ),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => CensusPage(source: source))),
         child: Padding(
           padding: const EdgeInsets.all(22),
           child: Row(

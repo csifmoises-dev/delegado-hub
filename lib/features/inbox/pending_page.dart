@@ -1,5 +1,6 @@
 ﻿// lib/features/inbox/pending_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../groups/group_model.dart';
 import '../groups/group_terms.dart';
 import '../groups/groups_repository.dart';
@@ -67,8 +68,10 @@ class _PendingPageState extends State<PendingPage> {
         _allowed = allowed;
         _groups = groups;
         for (final i in items) {
-          _sel.putIfAbsent(i.updateId,
-              () => {for (final g in proposeGroups(i.text, groups)) g.id});
+          _sel.putIfAbsent(
+            i.updateId,
+            () => {for (final g in proposeGroups(i.text, groups)) g.id},
+          );
         }
         _loading = false;
       });
@@ -112,11 +115,13 @@ class _PendingPageState extends State<PendingPage> {
         content: Text(groups.map((g) => g.name).join('\n')),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancelar')),
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
           ElevatedButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Enviar')),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Enviar'),
+          ),
         ],
       ),
     );
@@ -132,18 +137,24 @@ class _PendingPageState extends State<PendingPage> {
           continue;
         }
         final r = await fwd.copy(
-            fromChatId: i.chatId,
-            messageId: i.messageId,
-            destination: g.telegramChatId);
+          fromChatId: i.chatId,
+          messageId: i.messageId,
+          destination: g.telegramChatId,
+        );
         results[g.name] = r.ok;
       }
       final label = i.text.isNotEmpty ? i.text : i.fileLabel;
-      await HistoryRepository()
-          .add(text: label, author: widget.author, results: results);
+      await HistoryRepository().add(
+        text: label,
+        author: widget.author,
+        results: results,
+      );
       final failed = results.entries.where((e) => !e.value).map((e) => e.key);
-      _toast(failed.isEmpty
-          ? 'Enviado a ${results.length} grupos'
-          : 'Fallaron: ${failed.join(", ")}');
+      _toast(
+        failed.isEmpty
+            ? 'Enviado a ${results.length} grupos'
+            : 'Fallaron: ${failed.join(", ")}',
+      );
       await _markDone(i);
     } catch (e) {
       _toast('Error: $e');
@@ -160,7 +171,8 @@ class _PendingPageState extends State<PendingPage> {
           trailing: widget.isMaster
               ? TextButton(
                   onPressed: () => _authorize(i.senderId),
-                  child: const Text('Autorizar'))
+                  child: const Text('Autorizar'),
+                )
               : null,
         ),
       );
@@ -172,33 +184,45 @@ class _PendingPageState extends State<PendingPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text(i.text.isEmpty ? '(sin pie: marca los grupos a mano)' : i.text),
+            Text(
+              i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text(
+              i.text.isEmpty ? '(sin pie: marca los grupos a mano)' : i.text,
+            ),
             const SizedBox(height: 8),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final g in _groups)
-                FilterChip(
-                  label: Text(g.telegramChatId.isEmpty
-                      ? '${g.name} (sin canal)'
-                      : g.name),
-                  selected: sel.contains(g.id),
-                  onSelected: (on) => setState(
-                      () => on ? sel.add(g.id) : sel.remove(g.id)),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final g in _groups)
+                  FilterChip(
+                    label: Text(
+                      g.telegramChatId.isEmpty
+                          ? '${g.name} (sin canal)'
+                          : g.name,
+                    ),
+                    selected: sel.contains(g.id),
+                    onSelected: (on) =>
+                        setState(() => on ? sel.add(g.id) : sel.remove(g.id)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: _busy || sel.isEmpty ? null : () => _send(i),
+                  child: Text('Enviar (${sel.length})'),
                 ),
-            ]),
-            const SizedBox(height: 8),
-            Row(children: [
-              ElevatedButton(
-                onPressed: _busy || sel.isEmpty ? null : () => _send(i),
-                child: Text('Enviar (${sel.length})'),
-              ),
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: _busy ? null : () => _markDone(i),
-                child: const Text('Descartar'),
-              ),
-            ]),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy ? null : () => _markDone(i),
+                  child: const Text('Descartar'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -211,18 +235,20 @@ class _PendingPageState extends State<PendingPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Pendientes'),
-        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Text(_error!))
-              : items.isEmpty
-                  ? const Center(child: Text('No hay mensajes pendientes.'))
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [for (final i in items) _card(i)],
-                    ),
+          ? Center(child: Text(_error!))
+          : items.isEmpty
+          ? const Center(child: Text('No hay mensajes pendientes.'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [for (final i in items) _card(i)],
+            ),
     );
   }
 }

@@ -1,9 +1,14 @@
-﻿import 'package:flutter/material.dart';
+﻿// lib/features/census/census_page.dart
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'census_filter_bar.dart';
+import 'census_filters.dart';
 import 'census_form_page.dart';
+import 'census_new_page.dart';
+import 'census_pdf.dart';
+import 'census_person.dart';
 import 'census_providers.dart';
-import 'census_search.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
 
@@ -19,6 +24,9 @@ class CensusPage extends ConsumerStatefulWidget {
 class _CensusPageState extends ConsumerState<CensusPage> {
   final _ctrl = TextEditingController();
   String _query = '';
+  CensusFilters _filters = {};
+
+  bool get _isAgsSur => widget.source.sheetId == censusSources.first.sheetId;
 
   @override
   void initState() {
@@ -34,19 +42,42 @@ class _CensusPageState extends ConsumerState<CensusPage> {
     super.dispose();
   }
 
+  Future<void> _exportPdf(List<CensusPerson> people) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await exportCensusPdf(widget.source.title, people);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo crear el PDF: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final provider = censusProviderFor(widget.source);
     final s = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
-    final results = searchCensus(s.people, _query);
+    final show = _query.isNotEmpty || hasActiveFilters(_filters);
+    final results = show
+        ? applyFilters(s.people, _query, _filters)
+        : <CensusPerson>[];
     final loaded = s.people.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.source.title),
         actions: [
+          IconButton(
+            tooltip: show
+                ? 'Listado PDF (${results.length} resultados)'
+                : 'Listado PDF (todo el censo)',
+            icon: const Icon(Icons.picture_as_pdf),
+            onPressed: loaded
+                ? () => _exportPdf(show ? results : s.people)
+                : null,
+          ),
           IconButton(
             tooltip: 'Recargar desde Drive',
             icon: const Icon(Icons.refresh),
@@ -59,6 +90,17 @@ class _CensusPageState extends ConsumerState<CensusPage> {
           ),
         ],
       ),
+      floatingActionButton: (_isAgsSur && loaded)
+          ? FloatingActionButton.extended(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => CensusNewPage(source: widget.source),
+                ),
+              ),
+              icon: const Icon(Icons.person_add),
+              label: const Text('Nuevo afiliado'),
+            )
+          : null,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
@@ -67,90 +109,95 @@ class _CensusPageState extends ConsumerState<CensusPage> {
             child: s.loading
                 ? const CircularProgressIndicator()
                 : loaded
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextField(
-                            controller: _ctrl,
-                            autofocus: true,
-                            onChanged: (v) => setState(() => _query = v),
-                            decoration: InputDecoration(
-                              hintText: 'Buscar por nombre, apellidos o DNI',
-                              prefixIcon: const Icon(Icons.search),
-                              suffixIcon: _query.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      icon: const Icon(Icons.close),
-                                      onPressed: () {
-                                        _ctrl.clear();
-                                        setState(() => _query = '');
-                                      },
-                                    ),
-                              filled: true,
-                              fillColor: Colors.white,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(30),
-                                borderSide: BorderSide(color: cs.primary),
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _ctrl,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: 'Buscar por nombre, apellidos o DNI',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () {
+                                    _ctrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(30),
+                            borderSide: BorderSide(color: cs.primary),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      CensusFilterBar(
+                        people: s.people,
+                        filters: _filters,
+                        onChanged: (f) => setState(() => _filters = f),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        show
+                            ? '${results.length} resultado(s)'
+                            : '${s.people.length} afiliados · ${s.fileName}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ListView.builder(
+                          padding: const EdgeInsets.only(bottom: 80),
+                          itemCount: results.length,
+                          itemBuilder: (_, i) => CensusTile(
+                            person: results[i],
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => CensusFormPage(
+                                  person: results[i],
+                                  source: widget.source,
+                                ),
                               ),
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _query.isEmpty
-                                ? '${s.people.length} afiliados · ${s.fileName}'
-                                : '${results.length} resultado(s)',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 8),
-                          Expanded(
-                            child: ListView(
-                              children: [
-                                for (final p in results)
-                                  CensusTile(
-                                    person: p,
-                                    onTap: () => Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => CensusFormPage(
-                                          person: p,
-                                          source: widget.source,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.groups, size: 72, color: cs.primary),
-                          const SizedBox(height: 12),
-                          const Text('Carga el censo desde Google Drive'),
-                          if (s.error != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              s.error!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: cs.error),
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            onPressed: notifier.loadFromGoogle,
-                            icon: const Icon(Icons.cloud_download),
-                            label: const Text('Cargar desde Drive'),
-                          ),
-                          TextButton(
-                            onPressed: notifier.pickAndLoad,
-                            child: const Text('O cargar desde archivo'),
-                          ),
-                        ],
+                        ),
                       ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.groups, size: 72, color: cs.primary),
+                      const SizedBox(height: 12),
+                      const Text('Carga el censo desde Google Drive'),
+                      if (s.error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          s.error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: cs.error),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: notifier.loadFromGoogle,
+                        icon: const Icon(Icons.cloud_download),
+                        label: const Text('Cargar desde Drive'),
+                      ),
+                      TextButton(
+                        onPressed: notifier.pickAndLoad,
+                        child: const Text('O cargar desde archivo'),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
     );
   }
 }
+

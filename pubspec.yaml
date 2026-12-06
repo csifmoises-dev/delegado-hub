@@ -17,18 +17,38 @@ dependencies:
   firebase_core: ^5.2.0
   firebase_auth: ^7.1.0
   cloud_firestore: ^7.2.0
-  file_picker: 10.0.0
+  file_picker: ^13.4.1
   flutter_secure_storage: ^10.3.4
   url_launcher: ^6.3.3
   googleapis: ^19.0.0
   googleapis_auth: ^2.4.0
   spreadsheet_decoder: ^2.3.0
   http: ^1.6.0
+  google_sign_in: ^7.2.0
+  android_intent_plus: ^6.1.0
+  font_awesome_flutter: ^11.0.0
+  pdf: ^3.12.0
+  printing: ^5.14.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  image_path: "assets/icon/icon.png"
+  android: true
+  ios: false
+  windows:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    icon_size: 256
+  web:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    background_color: "#FFFFFF"
+    theme_color: "#FFFFFF"
 
 flutter:
   uses-material-design: true

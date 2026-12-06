@@ -1,6 +1,7 @@
 // lib/features/groups/groups_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../contacts/contact_cleaner.dart';
 import '../contacts/contact_model.dart';
 import '../contacts/contacts_provider.dart';
@@ -52,9 +53,8 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
   }
 
   void _open([Group? g]) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => GroupFormPage(group: g)),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => GroupFormPage(group: g)));
   }
 
   Future<void> _confirmDelete(Group g) async {
@@ -81,8 +81,9 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
   @override
   Widget build(BuildContext context) {
     final raw = ref.watch(rawContactsProvider);
-    final List<Contact>? contacts =
-        raw == null ? null : applyMappings(raw, _maps);
+    final List<Contact>? contacts = raw == null
+        ? null
+        : applyMappings(raw, _maps);
     return Scaffold(
       appBar: AppBar(title: const Text('Grupos')),
       floatingActionButton: FloatingActionButton(
@@ -95,7 +96,8 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
         builder: (context, snap) {
           if (snap.hasError) {
             return const Center(
-                child: Text('No se pudieron cargar los grupos.'));
+              child: Text('No se pudieron cargar los grupos.'),
+            );
           }
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -109,8 +111,10 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
               if (contacts == null)
                 const Padding(
                   padding: EdgeInsets.all(12),
-                  child: Text('Para ver cuántos miembros tiene cada grupo, '
-                      'elige el CSV en Importar contactos.'),
+                  child: Text(
+                    'Para ver cuántos miembros tiene cada grupo, '
+                    'elige el CSV en Importar contactos.',
+                  ),
                 ),
               for (final g in groups)
                 ListTile(

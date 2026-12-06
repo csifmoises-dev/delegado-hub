@@ -1,5 +1,6 @@
 // lib/features/groups/group_form_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../contacts/name_mappings.dart';
 import '../contacts/options_repository.dart';
 import 'group_model.dart';
@@ -73,7 +74,8 @@ class _GroupFormPageState extends State<GroupFormPage> {
         _options = o;
         _loading = false;
         if (o.isEmpty) {
-          _loadError = 'No hay opciones guardadas. Ve a Importar contactos > '
+          _loadError =
+              'No hay opciones guardadas. Ve a Importar contactos > '
               'Elegir CSV > Guardar opciones para grupos.';
         }
       });
@@ -101,15 +103,17 @@ class _GroupFormPageState extends State<GroupFormPage> {
     };
     setState(() => _saving = true);
     try {
-      await _repo.save(Group(
-        id: widget.group?.id ?? '',
-        name: name,
-        criteria: criteria,
-        telegramChatId: _chatId.text.trim(),
-        inviteLink: _invite.text.trim(),
-        tags: _splitCsv(_tags.text),
-        synonyms: _splitCsv(_synonyms.text),
-      ));
+      await _repo.save(
+        Group(
+          id: widget.group?.id ?? '',
+          name: name,
+          criteria: criteria,
+          telegramChatId: _chatId.text.trim(),
+          inviteLink: _invite.text.trim(),
+          tags: _splitCsv(_tags.text),
+          synonyms: _splitCsv(_synonyms.text),
+        ),
+      );
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
@@ -158,19 +162,24 @@ class _GroupFormPageState extends State<GroupFormPage> {
               children: [
                 TextField(
                   controller: _name,
-                  decoration:
-                      const InputDecoration(labelText: 'Nombre del grupo'),
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre del grupo',
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (_loadError != null)
                   Text(_loadError!, style: const TextStyle(color: Colors.red)),
-                const Text('Dentro de una categoría vale cualquiera de los '
-                    'marcados; entre categorías deben cumplirse todas.'),
+                const Text(
+                  'Dentro de una categoría vale cualquiera de los '
+                  'marcados; entre categorías deben cumplirse todas.',
+                ),
                 const SizedBox(height: 8),
                 for (final e in _fields.entries) _section(e.key, e.value),
                 const SizedBox(height: 16),
-                const Text('Detección en carteles',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text(
+                  'Detección en carteles',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _tags,
@@ -188,8 +197,10 @@ class _GroupFormPageState extends State<GroupFormPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text('Canal de Telegram (opcional por ahora)',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text(
+                  'Canal de Telegram (opcional por ahora)',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _chatId,

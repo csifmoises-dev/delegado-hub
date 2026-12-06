@@ -1,5 +1,33 @@
 {
   "firestore": {
     "rules": "firestore.rules"
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      { "source": "**", "destination": "/index.html" }
+    ]
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "delegado-hub-csif",
+          "appId": "1:157283236050:android:b89e4e97e3144a7314d50b",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "delegado-hub-csif",
+          "configurations": {
+            "android": "1:157283236050:android:b89e4e97e3144a7314d50b",
+            "web": "1:157283236050:web:910a28cb57b8895a14d50b",
+            "windows": "1:157283236050:web:910a28cb57b8895a14d50b"
+          }
+        }
+      }
+    }
   }
 }
