@@ -121,7 +121,7 @@ class _PickDialogState extends State<_PickDialog> {
       title: Text(widget.label),
       content: SizedBox(
         width: 380,
-        height: 420,
+        height: 460,
         child: Column(
           children: [
             TextField(
@@ -146,7 +146,21 @@ class _PickDialogState extends State<_PickDialog> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: visible.isEmpty
+                      ? null
+                      : () => setState(() => _sel.addAll(visible)),
+                  icon: const Icon(Icons.done_all),
+                  label: Text('Marcar todos (${visible.length})'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _sel.removeAll(visible)),
+                  child: const Text('Quitar todos'),
+                ),
+              ],
+            ),
             Expanded(
               child: visible.isEmpty
                   ? const Center(child: Text('Sin resultados'))
@@ -183,7 +197,7 @@ class _PickDialogState extends State<_PickDialog> {
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, _sel),
-          child: const Text('Aplicar'),
+          child: Text('Aplicar (${_sel.length})'),
         ),
       ],
     );

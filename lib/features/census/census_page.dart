@@ -59,10 +59,8 @@ class _CensusPageState extends ConsumerState<CensusPage> {
     final provider = censusProviderFor(widget.source);
     final s = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
-    final show = _query.isNotEmpty || hasActiveFilters(_filters);
-    final results = show
-        ? applyFilters(s.people, _query, _filters)
-        : <CensusPerson>[];
+    final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
+    final results = applyFilters(s.people, _query, _filters);
     final loaded = s.people.isNotEmpty;
 
     return Scaffold(
@@ -70,13 +68,11 @@ class _CensusPageState extends ConsumerState<CensusPage> {
         title: Text(widget.source.title),
         actions: [
           IconButton(
-            tooltip: show
+            tooltip: filtering
                 ? 'Listado PDF (${results.length} resultados)'
                 : 'Listado PDF (todo el censo)',
             icon: const Icon(Icons.picture_as_pdf),
-            onPressed: loaded
-                ? () => _exportPdf(show ? results : s.people)
-                : null,
+            onPressed: loaded ? () => _exportPdf(results) : null,
           ),
           IconButton(
             tooltip: 'Recargar desde Drive',
@@ -143,28 +139,30 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        show
-                            ? '${results.length} resultado(s)'
+                        filtering
+                            ? '${results.length} de ${s.people.length} afiliados'
                             : '${s.people.length} afiliados · ${s.fileName}',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 8),
                       Expanded(
-                        child: ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 80),
-                          itemCount: results.length,
-                          itemBuilder: (_, i) => CensusTile(
-                            person: results[i],
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => CensusFormPage(
+                        child: results.isEmpty
+                            ? const Center(child: Text('Sin resultados'))
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 80),
+                                itemCount: results.length,
+                                itemBuilder: (_, i) => CensusTile(
                                   person: results[i],
-                                  source: widget.source,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => CensusFormPage(
+                                        person: results[i],
+                                        source: widget.source,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   )
@@ -200,4 +198,3 @@ class _CensusPageState extends ConsumerState<CensusPage> {
     );
   }
 }
-
