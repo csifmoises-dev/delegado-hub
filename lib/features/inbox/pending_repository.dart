@@ -13,11 +13,15 @@ class PendingEntry {
     required this.id,
     required this.item,
     required this.createdAt,
+    this.ocrText = '',
   });
 
   final String id;
   final InboxItem item;
   final DateTime createdAt;
+
+  /// Texto leído del cartel (solo para proponer grupos; no se envía).
+  final String ocrText;
 }
 
 class SaveReport {
@@ -62,6 +66,7 @@ class PendingRepository {
         PendingEntry(
           id: d.id,
           createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+          ocrText: (m['ocrText'] as String?) ?? '',
           item: InboxItem(
             updateId: 0,
             chatId: (m['chatId'] as num).toInt(),
@@ -85,6 +90,7 @@ class PendingRepository {
     required String senderName,
     required String text,
     required String fileLabel,
+    String ocrText = '',
   }) {
     final now = DateTime.now();
     return _col.doc('${chatId}_$messageId').set({
@@ -94,6 +100,7 @@ class PendingRepository {
       'senderName': senderName,
       'text': text,
       'fileLabel': fileLabel,
+      'ocrText': ocrText,
       'createdAt': Timestamp.fromDate(now),
       'expiresAt': Timestamp.fromDate(
         now.add(const Duration(days: pendingDays)),
@@ -108,6 +115,7 @@ class PendingRepository {
     required String text,
     required String fileLabel,
     required String author,
+    String ocrText = '',
   }) => _put(
     chatId: chatId,
     messageId: messageId,
@@ -115,6 +123,7 @@ class PendingRepository {
     senderName: author,
     text: text,
     fileLabel: fileLabel,
+    ocrText: ocrText,
   );
 
   Future<SaveReport> saveNew(

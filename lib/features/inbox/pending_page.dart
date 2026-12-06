@@ -2,23 +2,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../groups/group_model.dart';
-import '../groups/group_terms.dart';
 import '../groups/groups_repository.dart';
 import '../messages/history_repository.dart';
 import '../settings/bot_token_store.dart';
 import 'allowed_users_repository.dart';
 import 'inbox_item.dart';
+import 'group_proposer.dart';
 import 'pending_repository.dart';
 import 'telegram_forwarder.dart';
 import 'telegram_inbox.dart';
-
-List<Group> proposeGroups(String text, List<Group> groups) {
-  final t = normalizeTerm(text);
-  return [
-    for (final g in groups)
-      if (termsOf(g).any(t.contains)) g,
-  ];
-}
 
 String _left(DateTime created) {
   final d = created
@@ -27,6 +19,9 @@ String _left(DateTime created) {
       .inDays;
   return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
 }
+
+String _short(String s, int max) =>
+    s.length <= max ? s : '${s.substring(0, max)}…';
 
 class PendingPage extends StatefulWidget {
   const PendingPage({super.key, required this.isMaster, required this.author});
@@ -94,7 +89,13 @@ class _PendingPageState extends State<PendingPage> {
         for (final e in entries) {
           _sel.putIfAbsent(
             e.id,
-            () => {for (final g in proposeGroups(e.item.text, groups)) g.id},
+            () => {
+              for (final g in proposeGroups(
+                '${e.item.text} ${e.ocrText}',
+                groups,
+              ))
+                g.id,
+            },
           );
         }
         _loading = false;
@@ -248,8 +249,13 @@ class _PendingPageState extends State<PendingPage> {
               i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
+            if (i.text.isNotEmpty) Text(i.text),
+            const SizedBox(height: 4),
             Text(
-              i.text.isEmpty ? '(sin pie: marca los grupos a mano)' : i.text,
+              sel.isEmpty
+                  ? 'No hay grupos relacionados'
+                  : 'Se enviará a: ${_groups.where((g) => sel.contains(g.id)).map((g) => g.name).join(", ")}',
+              style: const TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 4),
             Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),

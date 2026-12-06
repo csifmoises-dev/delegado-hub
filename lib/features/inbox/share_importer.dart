@@ -2,6 +2,7 @@
 import 'package:dio/dio.dart';
 
 import '../settings/bot_token_store.dart';
+import 'ocr_reader.dart';
 import 'pending_repository.dart';
 import 'share_receiver.dart';
 
@@ -11,6 +12,7 @@ const _maxPhoto = 10 * 1024 * 1024;
 const _maxFile = 50 * 1024 * 1024;
 const _maxCaption = 1024;
 const _maxText = 4096;
+const _maxOcr = 1500;
 
 class _ShareError implements Exception {
   const _ShareError(this.message);
@@ -19,7 +21,13 @@ class _ShareError implements Exception {
   String toString() => message;
 }
 
-typedef _Uploaded = ({int chat, int msg, String text, String label});
+typedef _Uploaded = ({
+  int chat,
+  int msg,
+  String text,
+  String label,
+  String ocr,
+});
 
 Future<_Uploaded> _upload(Dio dio, String token, SharedItem it) async {
   final base = 'https://api.telegram.org/bot$token';
@@ -27,6 +35,7 @@ Future<_Uploaded> _upload(Dio dio, String token, SharedItem it) async {
     final Response<dynamic> r;
     var text = it.text.trim();
     var label = '';
+    var ocr = '';
     if (!it.isFile) {
       if (text.isEmpty) throw const _ShareError('Mensaje vacío');
       if (text.length > _maxText) {
@@ -38,11 +47,15 @@ Future<_Uploaded> _upload(Dio dio, String token, SharedItem it) async {
       );
     } else {
       if (it.size > _maxFile) throw const _ShareError('Supera 50 MB');
-      final photo =
-          (it.mime == 'image/jpeg' || it.mime == 'image/png') &&
-          it.size <= _maxPhoto;
+      final isImage = it.mime == 'image/jpeg' || it.mime == 'image/png';
+      final photo = isImage && it.size <= _maxPhoto;
       if (text.length > _maxCaption) text = text.substring(0, _maxCaption);
       label = photo ? 'Imagen' : it.name;
+      if (isImage) {
+        ocr = (await readImageText(it.path)).replaceAll(RegExp(r'\s+'), ' ');
+        ocr = ocr.trim();
+        if (ocr.length > _maxOcr) ocr = ocr.substring(0, _maxOcr);
+      }
       final form = FormData.fromMap({
         'chat_id': storageChatId,
         if (text.isNotEmpty) 'caption': text,
@@ -62,6 +75,7 @@ Future<_Uploaded> _upload(Dio dio, String token, SharedItem it) async {
       msg: (res['message_id'] as num).toInt(),
       text: text,
       label: label,
+      ocr: ocr,
     );
   } on DioException catch (e) {
     final body = e.response?.data;
@@ -100,6 +114,7 @@ Future<String> importShared(List<SharedItem> items, String author) async {
         text: u.text,
         fileLabel: u.label,
         author: author,
+        ocrText: u.ocr,
       );
       count++;
       saved++;
@@ -110,12 +125,13 @@ Future<String> importShared(List<SharedItem> items, String author) async {
   final parts = <String>[];
   if (saved > 0) {
     parts.add(
-      (saved == 1 ? 'Añadido 1' : 'Añadidos $saved') +
-          ' a pendientes ($count de $pendingMax).',
+      '${saved == 1 ? 'Añadido 1' : 'Añadidos $saved'} a pendientes ($count de $pendingMax).',
     );
   }
   if (full > 0) {
-    parts.add('Lleno: $full sin guardar. Libera sitio y vuelve a compartirlos.');
+    parts.add(
+      'Lleno: $full sin guardar. Libera sitio y vuelve a compartirlos.',
+    );
   }
   if (errors.isNotEmpty) parts.add('Errores: ${errors.join("; ")}');
   return parts.isEmpty ? 'No había nada que añadir.' : parts.join(' ');

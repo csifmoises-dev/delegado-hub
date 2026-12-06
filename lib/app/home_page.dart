@@ -1,4 +1,4 @@
-// lib/app/home_page.dart
+﻿// lib/app/home_page.dart
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
@@ -81,6 +81,27 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _confirmSignOut() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cerrar sesión'),
+        content: const Text('¿Seguro que quieres cerrar sesión?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Cerrar sesión'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await AuthRepository().signOut();
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = widget.user;
@@ -91,7 +112,7 @@ class _HomePageState extends State<HomePage> {
           IconButton(
             tooltip: 'Cerrar sesión',
             icon: const Icon(Icons.logout),
-            onPressed: () => AuthRepository().signOut(),
+            onPressed: _confirmSignOut,
           ),
         ],
       ),
