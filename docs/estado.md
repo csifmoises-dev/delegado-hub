@@ -61,3 +61,6 @@ Solo se prueba con flutter run (en web y APK el botón está en gris).
 2. Escribe: "Continuamos. Lee estado.md y dime el siguiente paso."
 3. Si vas a tocar el censo, adjunta antes lib/features/census/ y los .gs que cambies. Quita la API_KEY.
 4. Al cerrar cada paso, pega aquí 3 líneas: hecho, siguiente y abiertos.
+- Censo: orden por defecto alfabético (nombre) con menú para ordenar por centro, categoría, servicio o vinculación (census_sort.dart, census_sort_menu.dart). Vacíos al final.
+- Filtros: "Marcar todos / Quitar todos" ya no se salen del recuadro (Wrap).
+- Censo cerrado: orden alfabético por defecto con menú (centro, categoría, servicio, vinculación); "Quitar todos" ya no se sale del recuadro; la barra solo tiene el botón PDF (los de Drive/archivo quedan en la pantalla vacía para reintentar).

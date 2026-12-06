@@ -146,20 +146,25 @@ class _PickDialogState extends State<_PickDialog> {
                 ),
               ),
             ),
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: visible.isEmpty
-                      ? null
-                      : () => setState(() => _sel.addAll(visible)),
-                  icon: const Icon(Icons.done_all),
-                  label: Text('Marcar todos (${visible.length})'),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => _sel.removeAll(visible)),
-                  child: const Text('Quitar todos'),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.start,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: visible.isEmpty
+                        ? null
+                        : () => setState(() => _sel.addAll(visible)),
+                    icon: const Icon(Icons.done_all),
+                    label: Text('Marcar todos (${visible.length})'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _sel.removeAll(visible)),
+                    child: const Text('Quitar todos'),
+                  ),
+                ],
+              ),
             ),
             Expanded(
               child: visible.isEmpty

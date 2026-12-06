@@ -9,6 +9,8 @@ import 'census_new_page.dart';
 import 'census_pdf.dart';
 import 'census_person.dart';
 import 'census_providers.dart';
+import 'census_sort.dart';
+import 'census_sort_menu.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
 
@@ -25,6 +27,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
   final _ctrl = TextEditingController();
   String _query = '';
   CensusFilters _filters = {};
+  String _sort = CensusKeys.name;
 
   bool get _isAgsSur => widget.source.sheetId == censusSources.first.sheetId;
 
@@ -60,7 +63,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
     final s = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
     final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
-    final results = applyFilters(s.people, _query, _filters);
+    final results = sortPeople(applyFilters(s.people, _query, _filters), _sort);
     final loaded = s.people.isNotEmpty;
 
     return Scaffold(
@@ -73,16 +76,6 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                 : 'Listado PDF (todo el censo)',
             icon: const Icon(Icons.picture_as_pdf),
             onPressed: loaded ? () => _exportPdf(results) : null,
-          ),
-          IconButton(
-            tooltip: 'Recargar desde Drive',
-            icon: const Icon(Icons.refresh),
-            onPressed: notifier.loadFromGoogle,
-          ),
-          IconButton(
-            tooltip: 'Cargar desde archivo',
-            icon: const Icon(Icons.upload_file),
-            onPressed: notifier.pickAndLoad,
           ),
         ],
       ),
@@ -137,14 +130,24 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                         filters: _filters,
                         onChanged: (f) => setState(() => _filters = f),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        filtering
-                            ? '${results.length} de ${s.people.length} afiliados'
-                            : '${s.people.length} afiliados · ${s.fileName}',
-                        style: Theme.of(context).textTheme.bodySmall,
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              filtering
+                                  ? '${results.length} de ${s.people.length} afiliados'
+                                  : '${s.people.length} afiliados',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          CensusSortMenu(
+                            value: _sort,
+                            onChanged: (v) => setState(() => _sort = v),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 4),
                       Expanded(
                         child: results.isEmpty
                             ? const Center(child: Text('Sin resultados'))
