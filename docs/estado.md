@@ -64,3 +64,13 @@ Solo se prueba con flutter run (en web y APK el botón está en gris).
 - Censo: orden por defecto alfabético (nombre) con menú para ordenar por centro, categoría, servicio o vinculación (census_sort.dart, census_sort_menu.dart). Vacíos al final.
 - Filtros: "Marcar todos / Quitar todos" ya no se salen del recuadro (Wrap).
 - Censo cerrado: orden alfabético por defecto con menú (centro, categoría, servicio, vinculación); "Quitar todos" ya no se sale del recuadro; la barra solo tiene el botón PDF (los de Drive/archivo quedan en la pantalla vacía para reintentar).
+
+En "## Siguiente" deja solo: Funciones (difusión): ver lista de abajo. Censo en orden.
+## Pendientes (diseño cerrado, sin implementar)
+- Objetivo: hasta 50 pendientes (texto, JPG, PDF) que se borran al enviarse y caducan a los 7 días.
+- Entrada: Compartir desde WhatsApp (7 números) a la app Android. Los 7 móviles son Android, así que no hace falta alternativa.
+- Guardado: el archivo se sube una vez al chat privado del bot; en Firestore solo file_id/message_id, tipo, texto y fecha de caducidad (+7 días). Sin adjuntos en Firebase.
+- Caducados: se borran solos, sin aviso.
+- Permisos: cualquier delegado puede enviar o borrar. No se guarda quién lo envió.
+- A probar antes de fiarse: que el file_id siga válido a los 7 días.
+- Para retomar: lib/features/ de Pendientes y el archivo que llama a getUpdates (sin token).

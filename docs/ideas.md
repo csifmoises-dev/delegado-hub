@@ -25,3 +25,4 @@
   - CATEGORIA: 76 valores (TCAE, CELADOR CONDUCTOR, ENFERMERO/A...). DESCONOCIDO para CELADOR-PINCHE y TECNICO.
   - CENTRO TRABAJO: formato "C.S. NOMBRE (MUNICIPIO)" para Dos Hermanas y Los Palacios. C.E. MORON = C.P.E. MORON. Dos Hermanas sin concretar = DESCONOCIDO.
   - Los valores nuevos se guardan en la pestaña LISTAS.
+  - Pendientes: hasta 50, caducan a los 7 días (borrado sin aviso), se borran al enviarse; entrada por Compartir a la app en Android; solo file_id en Firestore.

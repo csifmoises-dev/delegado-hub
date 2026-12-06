@@ -1,33 +1,27 @@
-﻿// lib/app/home_page.dart
+// lib/app/home_page.dart
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/census/census_hub_page.dart';
 import '../features/users/app_user.dart';
-import '../features/users/auth_providers.dart';
 import 'functions_page.dart';
 import 'theme/app_colors.dart';
 import 'theme/csif_logo.dart';
 
-class HomePage extends ConsumerWidget {
+const _functionsEmails = {'csifmoises@gmail.com'};
+
+class HomePage extends StatelessWidget {
   const HomePage({super.key, required this.user});
 
   final AppUser user;
 
+  bool get _canUseFunctions =>
+      kDebugMode || _functionsEmails.contains(user.email.trim().toLowerCase());
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('CSIF · AGS Sur de Sevilla'),
-        actions: [
-          IconButton(
-            tooltip: 'Cerrar sesión',
-            icon: const Icon(Icons.logout),
-            onPressed: () => ref.read(authRepositoryProvider).signOut(),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('CSIF · AGS Sur de Sevilla')),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -48,7 +42,7 @@ class HomePage extends ConsumerWidget {
                 Text(user.isMaster ? 'Rol: Master' : 'Rol: Delegado'),
                 const SizedBox(height: 24),
                 ElevatedButton.icon(
-                  onPressed: kDebugMode
+                  onPressed: _canUseFunctions
                       ? () => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => FunctionsPage(user: user),
@@ -57,7 +51,7 @@ class HomePage extends ConsumerWidget {
                       : null,
                   icon: const Icon(Icons.apps),
                   label: Text(
-                    kDebugMode ? 'Funciones' : 'Funciones (solo en local)',
+                    _canUseFunctions ? 'Funciones' : 'Funciones (restringido)',
                   ),
                 ),
                 const SizedBox(height: 12),

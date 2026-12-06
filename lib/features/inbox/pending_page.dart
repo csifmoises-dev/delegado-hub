@@ -1,4 +1,4 @@
-﻿// lib/features/inbox/pending_page.dart
+// lib/features/inbox/pending_page.dart
 import 'package:material_ui/material_ui.dart';
 
 import '../groups/group_model.dart';
@@ -8,6 +8,7 @@ import '../messages/history_repository.dart';
 import '../settings/bot_token_store.dart';
 import 'allowed_users_repository.dart';
 import 'inbox_item.dart';
+import 'pending_repository.dart';
 import 'telegram_forwarder.dart';
 import 'telegram_inbox.dart';
 
@@ -17,6 +18,14 @@ List<Group> proposeGroups(String text, List<Group> groups) {
     for (final g in groups)
       if (termsOf(g).any(t.contains)) g,
   ];
+}
+
+String _left(DateTime created) {
+  final d = created
+      .add(const Duration(days: pendingDays))
+      .difference(DateTime.now())
+      .inDays;
+  return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
 }
 
 class PendingPage extends StatefulWidget {
@@ -31,11 +40,12 @@ class PendingPage extends StatefulWidget {
 
 class _PendingPageState extends State<PendingPage> {
   final _allowedRepo = AllowedUsersRepository();
-  final _done = <int>{};
-  final _sel = <int, Set<String>>{};
-  List<InboxItem> _all = [];
+  final _repo = PendingRepository();
+  final _sel = <String, Set<String>>{};
+  List<PendingEntry> _entries = [];
+  List<InboxItem> _blocked = [];
   List<Group> _groups = [];
-  Set<int> _allowed = {};
+  int _waiting = 0;
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -62,15 +72,29 @@ class _PendingPageState extends State<PendingPage> {
       final items = await TelegramInbox(token).fetch();
       final allowed = await _allowedRepo.load();
       final groups = await GroupsRepository().watchAll().first;
+      await _repo.purgeExpired();
+      var entries = await _repo.loadAll();
+      final ok = [
+        for (final i in items)
+          if (allowed.contains(i.senderId)) i,
+      ];
+      final blocked = [
+        for (final i in items)
+          if (!allowed.contains(i.senderId)) i,
+      ];
+      final report = await _repo.saveNew(ok, {for (final e in entries) e.id});
+      if (report.saved > 0) entries = await _repo.loadAll();
+      await _confirmHandled(token, items, report.handled);
       if (!mounted) return;
       setState(() {
-        _all = items;
-        _allowed = allowed;
+        _entries = entries;
+        _blocked = blocked;
         _groups = groups;
-        for (final i in items) {
+        _waiting = report.skippedFull;
+        for (final e in entries) {
           _sel.putIfAbsent(
-            i.updateId,
-            () => {for (final g in proposeGroups(i.text, groups)) g.id},
+            e.id,
+            () => {for (final g in proposeGroups(e.item.text, groups)) g.id},
           );
         }
         _loading = false;
@@ -84,28 +108,50 @@ class _PendingPageState extends State<PendingPage> {
     }
   }
 
+  /// Quita de la cola de Telegram lo ya guardado (solo el tramo seguido).
+  Future<void> _confirmHandled(
+    String token,
+    List<InboxItem> items,
+    Set<int> handled,
+  ) async {
+    final sorted = [...items]..sort((a, b) => a.updateId.compareTo(b.updateId));
+    int? upTo;
+    for (final x in sorted) {
+      if (!handled.contains(x.updateId)) break;
+      upTo = x.updateId;
+    }
+    if (upTo == null) return;
+    try {
+      await TelegramForwarder(token).confirm(upTo + 1);
+    } catch (_) {}
+  }
+
   Future<void> _authorize(int id) async {
     await _allowedRepo.add(id);
     await _load();
   }
 
-  Future<void> _markDone(InboxItem i) async {
-    setState(() => _done.add(i.updateId));
-    final sorted = [..._all]..sort((a, b) => a.updateId.compareTo(b.updateId));
-    int? upTo;
-    for (final x in sorted) {
-      if (!_done.contains(x.updateId)) break;
-      upTo = x.updateId;
-    }
-    if (upTo == null) return;
+  Future<void> _discard(PendingEntry e) async {
+    setState(() => _busy = true);
     try {
-      final token = (await BotTokenStore().read()).trim();
-      await TelegramForwarder(token).confirm(upTo + 1);
-    } catch (_) {}
+      await _repo.delete(e.id);
+      if (mounted) {
+        setState(() {
+          _entries = [
+            for (final x in _entries)
+              if (x.id != e.id) x,
+          ];
+          _sel.remove(e.id);
+        });
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _send(InboxItem i) async {
-    final ids = _sel[i.updateId] ?? {};
+  Future<void> _send(PendingEntry e) async {
+    final ids = _sel[e.id] ?? {};
     final groups = _groups.where((g) => ids.contains(g.id)).toList();
     if (groups.isEmpty) return;
     final ok = await showDialog<bool>(
@@ -137,47 +183,61 @@ class _PendingPageState extends State<PendingPage> {
           continue;
         }
         final r = await fwd.copy(
-          fromChatId: i.chatId,
-          messageId: i.messageId,
+          fromChatId: e.item.chatId,
+          messageId: e.item.messageId,
           destination: g.telegramChatId,
         );
         results[g.name] = r.ok;
       }
-      final label = i.text.isNotEmpty ? i.text : i.fileLabel;
+      final label = e.item.text.isNotEmpty ? e.item.text : e.item.fileLabel;
       await HistoryRepository().add(
         text: label,
         author: widget.author,
         results: results,
       );
-      final failed = results.entries.where((e) => !e.value).map((e) => e.key);
-      _toast(
-        failed.isEmpty
-            ? 'Enviado a ${results.length} grupos'
-            : 'Fallaron: ${failed.join(", ")}',
-      );
-      await _markDone(i);
-    } catch (e) {
-      _toast('Error: $e');
+      final failed = results.entries
+          .where((x) => !x.value)
+          .map((x) => x.key)
+          .toList();
+      if (failed.isEmpty) {
+        await _repo.delete(e.id);
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id != e.id) x,
+            ];
+            _sel.remove(e.id);
+          });
+        }
+        _toast('Enviado a ${results.length} grupos');
+      } else {
+        _toast('Fallaron: ${failed.join(", ")}. Sigue en pendientes.');
+      }
+    } catch (err) {
+      _toast('Error: $err');
     }
     if (mounted) setState(() => _busy = false);
   }
 
-  Widget _card(InboxItem i) {
-    if (!_allowed.contains(i.senderId)) {
-      return Card(
-        child: ListTile(
-          title: Text('Remitente no autorizado: ${i.senderName}'),
-          subtitle: Text('ID ${i.senderId}'),
-          trailing: widget.isMaster
-              ? TextButton(
-                  onPressed: () => _authorize(i.senderId),
-                  child: const Text('Autorizar'),
-                )
-              : null,
-        ),
-      );
-    }
-    final sel = _sel[i.updateId] ??= {};
+  Widget _blockedCard(InboxItem i) {
+    return Card(
+      child: ListTile(
+        title: Text('Remitente no autorizado: ${i.senderName}'),
+        subtitle: Text('ID ${i.senderId}'),
+        trailing: widget.isMaster
+            ? TextButton(
+                onPressed: () => _authorize(i.senderId),
+                child: const Text('Autorizar'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _card(PendingEntry e) {
+    final i = e.item;
+    final sel = _sel[e.id] ??= {};
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -191,6 +251,8 @@ class _PendingPageState extends State<PendingPage> {
             Text(
               i.text.isEmpty ? '(sin pie: marca los grupos a mano)' : i.text,
             ),
+            const SizedBox(height: 4),
+            Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
@@ -213,12 +275,12 @@ class _PendingPageState extends State<PendingPage> {
             Row(
               children: [
                 ElevatedButton(
-                  onPressed: _busy || sel.isEmpty ? null : () => _send(i),
+                  onPressed: _busy || sel.isEmpty ? null : () => _send(e),
                   child: Text('Enviar (${sel.length})'),
                 ),
                 const SizedBox(width: 8),
                 TextButton(
-                  onPressed: _busy ? null : () => _markDone(i),
+                  onPressed: _busy ? null : () => _discard(e),
                   child: const Text('Descartar'),
                 ),
               ],
@@ -231,7 +293,7 @@ class _PendingPageState extends State<PendingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _all.reversed.where((i) => !_done.contains(i.updateId));
+    final empty = _entries.isEmpty && _blocked.isEmpty;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Pendientes'),
@@ -243,11 +305,31 @@ class _PendingPageState extends State<PendingPage> {
           ? const Center(child: CircularProgressIndicator())
           : _error != null
           ? Center(child: Text(_error!))
-          : items.isEmpty
+          : empty
           ? const Center(child: Text('No hay mensajes pendientes.'))
           : ListView(
               padding: const EdgeInsets.all(16),
-              children: [for (final i in items) _card(i)],
+              children: [
+                Text(
+                  '${_entries.length} de $pendingMax pendientes · '
+                  'caducan a los $pendingDays días',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_waiting > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Lleno: $_waiting mensajes esperan en Telegram '
+                      '(se pierden a las 24 h). Envía o descarta alguno.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                for (final i in _blocked) _blockedCard(i),
+                for (final e in _entries) _card(e),
+              ],
             ),
     );
   }

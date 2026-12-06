@@ -14,6 +14,11 @@ String _two(int n) => n.toString().padLeft(2, '0');
 String _date(DateTime d) => '${_two(d.day)}/${_two(d.month)}/${d.year}';
 String _stamp(DateTime d) => '${_date(d)} ${_two(d.hour)}:${_two(d.minute)}';
 
+String _last9(String s) {
+  final d = s.replaceAll(RegExp(r'\D'), '');
+  return d.length >= 9 ? d.substring(d.length - 9) : '';
+}
+
 class CensusFormPage extends ConsumerStatefulWidget {
   const CensusFormPage({super.key, required this.person, required this.source});
 
@@ -94,16 +99,28 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   };
 
   String? _validate(Map<String, String> v) {
-    if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre';
-    final dni = v[CensusKeys.dni]!;
-    if (dni.isEmpty) return 'Falta el DNI';
-    final dup = _people.any(
-      (x) => x.row != widget.person.row && x.dni.toUpperCase() == dni,
-    );
-    if (dup) return 'Ya existe otra persona con ese DNI';
+    if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre y apellidos';
     final ph = v[CensusKeys.phone]!;
-    if (ph.isNotEmpty && !RegExp(r'^\d{9}$').hasMatch(ph)) {
-      return 'El teléfono debe tener 9 dígitos';
+    if (ph.isEmpty) {
+      return 'Falta el teléfono';
+    }
+    if (ph.isNotEmpty) {
+      if (!RegExp(r'^\d{9}$').hasMatch(ph)) {
+        return 'El teléfono debe tener 9 dígitos';
+      }
+      final dupPhone = _people.where(
+        (x) => x.row != widget.person.row && _last9(x.phone) == ph,
+      );
+      if (dupPhone.isNotEmpty) {
+        return 'Ese teléfono ya lo tiene: ${dupPhone.first.name}';
+      }
+    }
+    final dni = v[CensusKeys.dni]!;
+    if (dni.isNotEmpty) {
+      final dup = _people.any(
+        (x) => x.row != widget.person.row && x.dni.toUpperCase() == dni,
+      );
+      if (dup) return 'Ya existe otra persona con ese DNI';
     }
     final em = v[CensusKeys.email]!;
     if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
@@ -232,16 +249,16 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
               CensusSection(
                 title: 'Datos personales',
                 children: [
-                  _text('Nombre y apellidos', _name, Icons.person),
-                  _text('DNI', _dni, Icons.badge),
+                  _text('Nombre y apellidos *', _name, Icons.person),
                   _text(
                     'Teléfono',
                     _phone,
                     Icons.phone,
                     type: TextInputType.phone,
                   ),
+                  _text('DNI (opcional)', _dni, Icons.badge),
                   _text(
-                    'Correo',
+                    'Correo (opcional)',
                     _email,
                     Icons.email,
                     type: TextInputType.emailAddress,

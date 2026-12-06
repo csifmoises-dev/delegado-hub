@@ -1,4 +1,4 @@
-﻿// lib/features/census/census_new_page.dart
+// lib/features/census/census_new_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +8,11 @@ import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
 import 'census_source.dart';
+
+String _last9(String s) {
+  final d = s.replaceAll(RegExp(r'\D'), '');
+  return d.length >= 9 ? d.substring(d.length - 9) : '';
+}
 
 class CensusNewPage extends ConsumerStatefulWidget {
   const CensusNewPage({super.key, required this.source});
@@ -57,15 +62,20 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
   };
 
   String? _validate(Map<String, String> v) {
-    if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre';
-    final dni = v[CensusKeys.dni]!;
-    if (dni.isEmpty) return 'Falta el DNI';
-    if (_people.any((x) => x.dni.toUpperCase() == dni)) {
-      return 'Ya existe una persona con ese DNI';
-    }
+    if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre y apellidos';
     final ph = v[CensusKeys.phone]!;
-    if (ph.isNotEmpty && !RegExp(r'^\d{9}$').hasMatch(ph)) {
+    if (ph.isEmpty) return 'Falta el teléfono';
+    if (!RegExp(r'^\d{9}$').hasMatch(ph)) {
       return 'El teléfono debe tener 9 dígitos';
+    }
+    final dup = _people.where((x) => _last9(x.phone) == ph);
+    if (dup.isNotEmpty) {
+      return 'Ya existe una persona con ese teléfono: ${dup.first.name}';
+    }
+    final dni = v[CensusKeys.dni]!;
+    if (dni.isNotEmpty &&
+        _people.any((x) => x.dni.toUpperCase() == dni)) {
+      return 'Ya existe una persona con ese DNI';
     }
     final em = v[CensusKeys.email]!;
     if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
@@ -175,20 +185,20 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
                 title: 'Datos personales',
                 children: [
                   _text(
-                    'Nombre y apellidos',
+                    'Nombre y apellidos *',
                     _name,
                     Icons.person,
                     hint: 'APELLIDOS, NOMBRE',
                   ),
-                  _text('DNI', _dni, Icons.badge),
                   _text(
-                    'Teléfono',
+                    'Teléfono *',
                     _phone,
                     Icons.phone,
                     type: TextInputType.phone,
                   ),
+                  _text('DNI (opcional)', _dni, Icons.badge),
                   _text(
-                    'Correo',
+                    'Correo (opcional)',
                     _email,
                     Icons.email,
                     type: TextInputType.emailAddress,
@@ -227,4 +237,3 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
     );
   }
 }
-

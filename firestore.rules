@@ -41,6 +41,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /pending/{id} {
+      allow read, create, delete: if isMember();
+      allow update: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
