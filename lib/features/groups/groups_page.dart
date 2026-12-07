@@ -9,6 +9,7 @@ import 'group_form_page.dart';
 import 'group_members.dart';
 import 'group_model.dart';
 import 'groups_repository.dart';
+import 'link_channels_page.dart';
 
 String _summary(Group g) {
   if (g.legacy) return 'Formato antiguo: ábrelo y vuelve a guardarlo';
@@ -69,6 +70,12 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
     ).push(MaterialPageRoute(builder: (_) => GroupFormPage(group: g)));
   }
 
+  void _detect() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const LinkChannelsPage()));
+  }
+
   Future<void> _confirmDelete(Group g) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -95,7 +102,16 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
     final census = ref.watch(censusProviderFor(censusSources.first));
     final people = census.people;
     return Scaffold(
-      appBar: AppBar(title: const Text('Grupos')),
+      appBar: AppBar(
+        title: const Text('Grupos'),
+        actions: [
+          IconButton(
+            tooltip: 'Detectar canales de Telegram',
+            icon: const Icon(Icons.link),
+            onPressed: _detect,
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Nuevo grupo',
         onPressed: _open,
@@ -132,7 +148,11 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
               for (final g in groups)
                 ListTile(
                   title: Text(g.name),
-                  subtitle: Text(_summary(g)),
+                  subtitle: Text(
+                    g.telegramChatId.isEmpty
+                        ? '⚠ Falta canal  ·  ${_summary(g)}'
+                        : _summary(g),
+                  ),
                   onTap: () => _open(g),
                   leading: people.isEmpty
                       ? null

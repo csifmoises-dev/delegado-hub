@@ -26,3 +26,5 @@
   - CENTRO TRABAJO: formato "C.S. NOMBRE (MUNICIPIO)" para Dos Hermanas y Los Palacios. C.E. MORON = C.P.E. MORON. Dos Hermanas sin concretar = DESCONOCIDO.
   - Los valores nuevos se guardan en la pestaña LISTAS.
   - Pendientes: hasta 50, caducan a los 7 días (borrado sin aviso), se borran al enviarse; entrada por Compartir a la app en Android; solo file_id en Firestore.
+  Para anotar en docs/ideas.md:
+- Auto-envío: aviso general = 1 solo canal (TODOS o ACTIVOS), sin repetir en canales de categoría. Con categorías = canales nombrados, sin repetir destino. Colectivos A1/A2/C1/C2/Gestión y Servicios = tabla de categorías (propuesta pendiente de corregir).

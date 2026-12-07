@@ -44,3 +44,9 @@ Arreglar el token del bot. Después, paso 37: filtros combinados y listados en p
 
 ## Cómo retomar en otra sesión
 Pega este archivo al principio de la conversación nueva junto con las reglas del rol (CLAUDE.md) y di: "Continuamos".
+Hecho paso A (canales): detector de canales de Telegram (channel_detector.dart), pantalla "Detectar canales" (link_channels_page.dart) y aviso "Falta canal" en Grupos. Todo lo hecho hasta ahora funciona.
+Nota: el modelo Group real usa areas, centers, categories y links (no criteria). Los grupos en formato antiguo no se pueden vincular hasta guardarlos de nuevo.
+Siguiente: paso B = Pendientes con solo 2 o 3 propuestas (sin listado enorme), botón "Elegir otro grupo", icono Dudas que parpadea e icono Enviados arriba a la derecha (caduca a 7 días). Archivos: telegram_inbox.dart, pending_page.dart, group_proposer.dart, repositorio nuevo de enviados, firestore.rules.
+Después: validar tabla de colectivos (A1, A2, C1, C2, Gestión y Servicios), palabras clave por grupo, reglas por tema (traslados, carrera profesional, bolsa, oposiciones), envío automático con la app abierta, canales generales TODOS y ACTIVOS.
+Abierto: Pendientes puede borrar de la cola de Telegram las actualizaciones de canal antes de que el detector las lea; token del bot que se pierde (revisar allowBackup en AndroidManifest); cuelgue al dar permisos en Android; commit de Git pendiente.
+Que en el archivo pendiente no mep onga todas las cateogrias, queiro el boton de Lanzados  o pendinets para poder mandar a la categoria q sea , pero con un desplegable no todo el lsitaod, q visualkmente queda muy feo.
