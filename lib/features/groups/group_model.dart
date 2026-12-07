@@ -1,4 +1,4 @@
-// lib/features/groups/group_model.dart
+﻿// lib/features/groups/group_model.dart
 
 class Group {
   const Group({
@@ -7,6 +7,7 @@ class Group {
     this.areas = const [],
     this.centers = const [],
     this.categories = const [],
+    this.links = const [],
     this.telegramChatId = '',
     this.inviteLink = '',
     this.legacy = false,
@@ -24,6 +25,9 @@ class Group {
   /// Categorías del censo, principal o secundaria (vacío = cualquiera).
   final List<String> categories;
 
+  /// Vinculaciones del censo: FIJO, INTERINO, DESEMPLEADO... (vacío = cualquiera).
+  final List<String> links;
+
   /// ID del canal de Telegram (ej: -1001234567890 o @micanal)
   final String telegramChatId;
 
@@ -35,7 +39,11 @@ class Group {
 
   /// Sin filtros: incluye a todos los afiliados activos.
   bool get coversAll =>
-      !legacy && areas.isEmpty && centers.isEmpty && categories.isEmpty;
+      !legacy &&
+      areas.isEmpty &&
+      centers.isEmpty &&
+      categories.isEmpty &&
+      links.isEmpty;
 
   factory Group.fromJson(String id, Map<String, dynamic> json) {
     List<String> strings(dynamic v) =>
@@ -50,6 +58,7 @@ class Group {
       areas: strings(json['areas']),
       centers: strings(json['centers']),
       categories: strings(json['categories']),
+      links: strings(json['links']),
       telegramChatId: (json['telegramChatId'] as String?) ?? '',
       inviteLink: (json['inviteLink'] as String?) ?? '',
       legacy: old,
@@ -61,6 +70,7 @@ class Group {
     'areas': areas,
     'centers': centers,
     'categories': categories,
+    'links': links,
     'telegramChatId': telegramChatId,
     'inviteLink': inviteLink,
   };

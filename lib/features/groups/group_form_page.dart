@@ -1,4 +1,4 @@
-// lib/features/groups/group_form_page.dart
+﻿// lib/features/groups/group_form_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,6 +33,7 @@ class _GroupFormPageState extends ConsumerState<GroupFormPage> {
   late List<String> _areas = [...?widget.group?.areas];
   late List<String> _centers = [...?widget.group?.centers];
   late List<String> _categories = [...?widget.group?.categories];
+  late List<String> _links = [...?widget.group?.links];
   Map<String, List<String>> _saved = {};
   bool _saving = false;
 
@@ -74,6 +75,7 @@ class _GroupFormPageState extends ConsumerState<GroupFormPage> {
           areas: _areas,
           centers: _centers,
           categories: _categories,
+          links: _links,
           telegramChatId: _chatId.text.trim(),
           inviteLink: _invite.text.trim(),
         ),
@@ -100,12 +102,17 @@ class _GroupFormPageState extends ConsumerState<GroupFormPage> {
       ...optionsFor(people, CensusKeys.category),
       for (final p in people) ...p.secondary,
     ], _saved[CensusKeys.category] ?? const []);
+    final links = mergeOptions(
+      optionsFor(people, CensusKeys.link),
+      _saved[CensusKeys.link] ?? const [],
+    );
     final preview = Group(
       id: '',
       name: '',
       areas: _areas,
       centers: _centers,
       categories: _categories,
+      links: _links,
     );
     final count = membersOf(preview, people).length;
 
@@ -122,9 +129,9 @@ class _GroupFormPageState extends ConsumerState<GroupFormPage> {
           ),
           const SizedBox(height: 16),
           const Text(
-            'Entra en el grupo quien cumple todo lo marcado: ámbito, centro y '
-            'categoría (principal o secundaria). Dentro de cada campo vale '
-            'cualquiera de los marcados. Lo que dejes vacío no filtra.',
+            'Entra en el grupo quien cumple todo lo marcado: ámbito, centro, '
+            'vinculación y categoría (principal o secundaria). Dentro de cada '
+            'campo vale cualquiera de los marcados. Lo que dejes vacío no filtra.',
           ),
           const SizedBox(height: 12),
           CensusMultiField(
@@ -141,6 +148,14 @@ class _GroupFormPageState extends ConsumerState<GroupFormPage> {
             options: centers,
             allowNew: false,
             onChanged: (v) => setState(() => _centers = v),
+          ),
+          const SizedBox(height: 12),
+          CensusMultiField(
+            label: 'Vinculación (Fijo, Interino, Desempleado...)',
+            values: _links,
+            options: links,
+            allowNew: false,
+            onChanged: (v) => setState(() => _links = v),
           ),
           const SizedBox(height: 12),
           CensusMultiField(

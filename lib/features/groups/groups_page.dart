@@ -1,4 +1,4 @@
-// lib/features/groups/groups_page.dart
+﻿// lib/features/groups/groups_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,6 +16,7 @@ String _summary(Group g) {
   final parts = <String>[];
   if (g.areas.isNotEmpty) parts.add('Ámbito: ${g.areas.join(" / ")}');
   if (g.centers.isNotEmpty) parts.add('Centros: ${g.centers.join(" / ")}');
+  if (g.links.isNotEmpty) parts.add('Vinculación: ${g.links.join(" / ")}');
   if (g.categories.isNotEmpty) {
     parts.add('Categorías: ${g.categories.join(" / ")}');
   }

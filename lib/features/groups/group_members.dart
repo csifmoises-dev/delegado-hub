@@ -1,4 +1,4 @@
-// lib/features/groups/group_members.dart
+﻿// lib/features/groups/group_members.dart
 import '../census/census_person.dart';
 import '../census/census_search.dart';
 import 'group_model.dart';
@@ -19,7 +19,8 @@ String areaOfCenter(String center) {
 }
 
 /// Una persona activa pertenece al grupo si cumple todo lo marcado: ámbito,
-/// centro y alguna categoría (principal o secundaria). Lo vacío no filtra.
+/// centro, vinculación y alguna categoría (principal o secundaria).
+/// Lo vacío no filtra.
 bool belongsTo(Group g, CensusPerson p) {
   if (g.legacy || !p.isActive) return false;
   final center = p.get(CensusKeys.center);
@@ -29,6 +30,10 @@ bool belongsTo(Group g, CensusPerson p) {
   if (g.centers.isNotEmpty) {
     final c = _k(center);
     if (!g.centers.any((x) => _k(x) == c)) return false;
+  }
+  if (g.links.isNotEmpty) {
+    final l = _k(p.get(CensusKeys.link));
+    if (!g.links.any((x) => _k(x) == l)) return false;
   }
   if (g.categories.isNotEmpty) {
     final mine = p.allCategories.map(_k).toSet();
