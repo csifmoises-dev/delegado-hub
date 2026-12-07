@@ -54,14 +54,16 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _saveToken() async {
+  Future<void> _saveAll() async {
     try {
       final ok = await _store.save(_token.text);
       if (!ok) {
         _toast('El token está vacío: no se guarda.');
         return;
       }
-      await _store.saveChat(_chat.text);
+      if (_chat.text.trim().isNotEmpty) {
+        await _store.saveChat(_chat.text);
+      }
       final back = await _store.read();
       if (mounted) setState(() => _hasSaved = back.isNotEmpty);
       _toast(
@@ -128,7 +130,7 @@ class _SettingsPageState extends State<SettingsPage> {
             runSpacing: 8,
             children: [
               OutlinedButton(
-                onPressed: _loaded ? _saveToken : null,
+                onPressed: _loaded ? _saveAll : null,
                 child: const Text('Guardar token y canal'),
               ),
               ElevatedButton(
