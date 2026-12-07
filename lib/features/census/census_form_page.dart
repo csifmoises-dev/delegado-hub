@@ -1,9 +1,10 @@
-﻿// lib/features/census/census_form_page.dart
+// lib/features/census/census_form_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'census_form_widgets.dart';
 import 'census_lists.dart';
+import 'census_multi_field.dart';
 import 'census_options.dart';
 import 'census_person.dart';
 import 'census_providers.dart';
@@ -52,6 +53,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   late final Map<String, String> _sel = {
     for (final k in _selKeys) k: widget.person.get(k),
   };
+  late List<String> _extra = [...widget.person.secondary];
   late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
   Map<String, List<String>> _saved = {};
   bool _saving = false;
@@ -77,6 +79,33 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   List<CensusPerson> get _people =>
       ref.read(censusProviderFor(widget.source)).people;
 
+  bool get _isSmall => widget.source.sheetId == censusSources.first.sheetId;
+
+  /// Secundarias elegidas, sin la que ya sea la principal.
+  List<String> get _extraClean {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    return [
+      for (final v in _extra)
+        if (v.toLowerCase() != main) v,
+    ];
+  }
+
+  List<String> get _extraOptions {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    final all = mergeOptions([
+      ...optionsFor(_people, CensusKeys.category),
+      for (final p in _people) ...p.secondary,
+    ], _saved[CensusKeys.category] ?? const []);
+    return [
+      for (final v in all)
+        if (v.toLowerCase() != main) v,
+    ];
+  }
+
+  String _original(String key) => key == CensusKeys.categoryExtra
+      ? joinCategories(widget.person.secondary)
+      : widget.person.get(key);
+
   void _setStatus(String v) {
     setState(() {
       _sel[CensusKeys.status] = v;
@@ -94,6 +123,8 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     CensusKeys.dni: _dni.text.trim().toUpperCase(),
     CensusKeys.phone: _phone.text.replaceAll(RegExp(r'\s'), ''),
     CensusKeys.email: _email.text.trim(),
+    if (widget.person.hasExtraColumn)
+      CensusKeys.categoryExtra: joinCategories(_extraClean),
     ..._sel,
     CensusKeys.bajaDate: _bajaDate,
   };
@@ -101,19 +132,15 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   String? _validate(Map<String, String> v) {
     if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre y apellidos';
     final ph = v[CensusKeys.phone]!;
-    if (ph.isEmpty) {
-      return 'Falta el teléfono';
+    if (ph.isEmpty) return 'Falta el teléfono';
+    if (!RegExp(r'^\d{9}$').hasMatch(ph)) {
+      return 'El teléfono debe tener 9 dígitos';
     }
-    if (ph.isNotEmpty) {
-      if (!RegExp(r'^\d{9}$').hasMatch(ph)) {
-        return 'El teléfono debe tener 9 dígitos';
-      }
-      final dupPhone = _people.where(
-        (x) => x.row != widget.person.row && _last9(x.phone) == ph,
-      );
-      if (dupPhone.isNotEmpty) {
-        return 'Ese teléfono ya lo tiene: ${dupPhone.first.name}';
-      }
+    final dupPhone = _people.where(
+      (x) => x.row != widget.person.row && _last9(x.phone) == ph,
+    );
+    if (dupPhone.isNotEmpty) {
+      return 'Ese teléfono ya lo tiene: ${dupPhone.first.name}';
     }
     final dni = v[CensusKeys.dni]!;
     if (dni.isNotEmpty) {
@@ -136,7 +163,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     }
     final changes = {
       for (final e in v.entries)
-        if (e.value != widget.person.get(e.key)) e.key: e.value,
+        if (e.value != _original(e.key)) e.key: e.value,
     };
     if (changes.isEmpty) {
       Navigator.of(context).pop();
@@ -222,6 +249,21 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     );
   }
 
+  Widget _extraField() {
+    final options = _extraOptions;
+    return CensusMultiField(
+      label: 'Categorías secundarias',
+      values: _extraClean,
+      options: options,
+      onChanged: (list) {
+        setState(() => _extra = list);
+        for (final v in list) {
+          _remember(CensusKeys.category, v, options);
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -251,7 +293,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                 children: [
                   _text('Nombre y apellidos *', _name, Icons.person),
                   _text(
-                    'Teléfono',
+                    'Teléfono *',
                     _phone,
                     Icons.phone,
                     type: TextInputType.phone,
@@ -268,7 +310,13 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
               CensusSection(
                 title: 'Puesto',
                 children: [
-                  _opt('Categoría', CensusKeys.category),
+                  _opt('Categoría (principal)', CensusKeys.category),
+                  if (p.hasExtraColumn)
+                    _extraField()
+                  else if (_isSmall)
+                    const Text(
+                      'Falta la columna CATEGORIAS SECUNDARIAS en la hoja.',
+                    ),
                   _opt('Vinculación', CensusKeys.link),
                   _opt('Centro de trabajo', CensusKeys.center),
                   _opt('Servicio', CensusKeys.service),

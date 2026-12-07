@@ -20,9 +20,6 @@ String _left(DateTime created) {
   return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
 }
 
-String _short(String s, int max) =>
-    s.length <= max ? s : '${s.substring(0, max)}…';
-
 class PendingPage extends StatefulWidget {
   const PendingPage({super.key, required this.isMaster, required this.author});
 

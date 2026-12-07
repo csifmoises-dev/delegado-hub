@@ -2,30 +2,24 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../contacts/contact_cleaner.dart';
-import '../contacts/contact_model.dart';
-import '../contacts/contacts_provider.dart';
-import '../contacts/mappings_repository.dart';
-import '../contacts/name_mappings.dart';
+import '../census/census_providers.dart';
+import '../census/census_source.dart';
+import 'auto_groups.dart';
 import 'group_form_page.dart';
-import 'group_matcher.dart';
+import 'group_members.dart';
 import 'group_model.dart';
 import 'groups_repository.dart';
 
-const _catNames = {
-  catLabels: 'Etiqueta',
-  catCenter: 'Centro',
-  catPosition: 'Puesto',
-  catContract: 'Situación',
-};
-
 String _summary(Group g) {
+  if (g.legacy) return 'Formato antiguo: ábrelo y vuelve a guardarlo';
+  if (g.coversAll) return 'Todos los afiliados activos';
   final parts = <String>[];
-  g.criteria.forEach((cat, values) {
-    if (values.isEmpty) return;
-    parts.add('${_catNames[cat] ?? cat}: ${values.join(' / ')}');
-  });
-  return parts.isEmpty ? 'Sin criterios' : parts.join('  ·  ');
+  if (g.areas.isNotEmpty) parts.add('Ámbito: ${g.areas.join(" / ")}');
+  if (g.centers.isNotEmpty) parts.add('Centros: ${g.centers.join(" / ")}');
+  if (g.categories.isNotEmpty) {
+    parts.add('Categorías: ${g.categories.join(" / ")}');
+  }
+  return parts.join('  ·  ');
 }
 
 class GroupsPage extends ConsumerStatefulWidget {
@@ -37,24 +31,41 @@ class GroupsPage extends ConsumerStatefulWidget {
 
 class _GroupsPageState extends ConsumerState<GroupsPage> {
   final _repo = GroupsRepository();
-  NameMappings _maps = NameMappings();
+  bool _autoDone = false;
 
   @override
   void initState() {
     super.initState();
-    _loadMaps();
+    final provider = censusProviderFor(censusSources.first);
+    Future.microtask(() => ref.read(provider.notifier).autoLoad());
+    ref.listenManual(provider, (_, next) {
+      if (next.people.isNotEmpty) _autoCreate();
+    }, fireImmediately: true);
   }
 
-  Future<void> _loadMaps() async {
+  void _toast(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  /// Crea los grupos que falten (solo puede el Master; el resto no hace nada).
+  Future<void> _autoCreate() async {
+    if (_autoDone) return;
+    _autoDone = true;
     try {
-      final m = await MappingsRepository().load();
-      if (mounted) setState(() => _maps = m);
+      final people = ref.read(censusProviderFor(censusSources.first)).people;
+      final existing = await _repo.watchAll().first;
+      final missing = missingGroups(people, existing);
+      if (missing.isEmpty) return;
+      await _repo.saveMany(missing);
+      _toast('Creados ${missing.length} grupos nuevos');
     } catch (_) {}
   }
 
   void _open([Group? g]) {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => GroupFormPage(group: g)));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => GroupFormPage(group: g)));
   }
 
   Future<void> _confirmDelete(Group g) async {
@@ -80,10 +91,8 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final raw = ref.watch(rawContactsProvider);
-    final List<Contact>? contacts = raw == null
-        ? null
-        : applyMappings(raw, _maps);
+    final census = ref.watch(censusProviderFor(censusSources.first));
+    final people = census.people;
     return Scaffold(
       appBar: AppBar(title: const Text('Grupos')),
       floatingActionButton: FloatingActionButton(
@@ -104,16 +113,19 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
           }
           final groups = snap.data!;
           if (groups.isEmpty) {
-            return const Center(child: Text('Todavía no hay grupos.'));
+            return const Center(
+              child: Text('Todavía no hay grupos. Se crean al cargar el censo.'),
+            );
           }
           return ListView(
             children: [
-              if (contacts == null)
-                const Padding(
-                  padding: EdgeInsets.all(12),
+              if (people.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(12),
                   child: Text(
-                    'Para ver cuántos miembros tiene cada grupo, '
-                    'elige el CSV en Importar contactos.',
+                    census.loading
+                        ? 'Cargando el censo para contar miembros...'
+                        : 'No se pudo leer el censo, no se cuentan miembros.',
                   ),
                 ),
               for (final g in groups)
@@ -121,10 +133,10 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
                   title: Text(g.name),
                   subtitle: Text(_summary(g)),
                   onTap: () => _open(g),
-                  leading: contacts == null
+                  leading: people.isEmpty
                       ? null
                       : CircleAvatar(
-                          child: Text('${membersOf(g, contacts).length}'),
+                          child: Text('${membersOf(g, people).length}'),
                         ),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline),
