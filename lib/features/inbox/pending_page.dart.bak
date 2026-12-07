@@ -1,0 +1,339 @@
+// lib/features/inbox/pending_page.dart
+import 'package:material_ui/material_ui.dart';
+
+import '../groups/group_model.dart';
+import '../groups/groups_repository.dart';
+import '../messages/history_repository.dart';
+import '../settings/bot_token_store.dart';
+import 'allowed_users_repository.dart';
+import 'inbox_item.dart';
+import 'group_proposer.dart';
+import 'pending_repository.dart';
+import 'telegram_forwarder.dart';
+import 'telegram_inbox.dart';
+
+String _left(DateTime created) {
+  final d = created
+      .add(const Duration(days: pendingDays))
+      .difference(DateTime.now())
+      .inDays;
+  return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
+}
+
+class PendingPage extends StatefulWidget {
+  const PendingPage({super.key, required this.isMaster, required this.author});
+
+  final bool isMaster;
+  final String author;
+
+  @override
+  State<PendingPage> createState() => _PendingPageState();
+}
+
+class _PendingPageState extends State<PendingPage> {
+  final _allowedRepo = AllowedUsersRepository();
+  final _repo = PendingRepository();
+  final _sel = <String, Set<String>>{};
+  List<PendingEntry> _entries = [];
+  List<InboxItem> _blocked = [];
+  List<Group> _groups = [];
+  int _waiting = 0;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _toast(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      if (token.isEmpty) throw Exception('Falta el token del bot en Ajustes.');
+      final items = await TelegramInbox(token).fetch();
+      final allowed = await _allowedRepo.load();
+      final groups = await GroupsRepository().watchAll().first;
+      await _repo.purgeExpired();
+      var entries = await _repo.loadAll();
+      final ok = [
+        for (final i in items)
+          if (allowed.contains(i.senderId)) i,
+      ];
+      final blocked = [
+        for (final i in items)
+          if (!allowed.contains(i.senderId)) i,
+      ];
+      final report = await _repo.saveNew(ok, {for (final e in entries) e.id});
+      if (report.saved > 0) entries = await _repo.loadAll();
+      await _confirmHandled(token, items, report.handled);
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _blocked = blocked;
+        _groups = groups;
+        _waiting = report.skippedFull;
+        for (final e in entries) {
+          _sel.putIfAbsent(
+            e.id,
+            () => {
+              for (final g in proposeGroups(
+                '${e.item.text} ${e.ocrText}',
+                groups,
+              ))
+                g.id,
+            },
+          );
+        }
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'No se pudieron leer los mensajes: $e';
+      });
+    }
+  }
+
+  /// Quita de la cola de Telegram lo ya guardado (solo el tramo seguido).
+  Future<void> _confirmHandled(
+    String token,
+    List<InboxItem> items,
+    Set<int> handled,
+  ) async {
+    final sorted = [...items]..sort((a, b) => a.updateId.compareTo(b.updateId));
+    int? upTo;
+    for (final x in sorted) {
+      if (!handled.contains(x.updateId)) break;
+      upTo = x.updateId;
+    }
+    if (upTo == null) return;
+    try {
+      await TelegramForwarder(token).confirm(upTo + 1);
+    } catch (_) {}
+  }
+
+  Future<void> _authorize(int id) async {
+    await _allowedRepo.add(id);
+    await _load();
+  }
+
+  Future<void> _discard(PendingEntry e) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.delete(e.id);
+      if (mounted) {
+        setState(() {
+          _entries = [
+            for (final x in _entries)
+              if (x.id != e.id) x,
+          ];
+          _sel.remove(e.id);
+        });
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _send(PendingEntry e) async {
+    final ids = _sel[e.id] ?? {};
+    final groups = _groups.where((g) => ids.contains(g.id)).toList();
+    if (groups.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Enviar a estos grupos?'),
+        content: Text(groups.map((g) => g.name).join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final fwd = TelegramForwarder(token);
+      final results = <String, bool>{};
+      for (final g in groups) {
+        if (g.telegramChatId.isEmpty) {
+          results[g.name] = false;
+          continue;
+        }
+        final r = await fwd.copy(
+          fromChatId: e.item.chatId,
+          messageId: e.item.messageId,
+          destination: g.telegramChatId,
+        );
+        results[g.name] = r.ok;
+      }
+      final label = e.item.text.isNotEmpty ? e.item.text : e.item.fileLabel;
+      await HistoryRepository().add(
+        text: label,
+        author: widget.author,
+        results: results,
+      );
+      final failed = results.entries
+          .where((x) => !x.value)
+          .map((x) => x.key)
+          .toList();
+      if (failed.isEmpty) {
+        await _repo.delete(e.id);
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id != e.id) x,
+            ];
+            _sel.remove(e.id);
+          });
+        }
+        _toast('Enviado a ${results.length} grupos');
+      } else {
+        _toast('Fallaron: ${failed.join(", ")}. Sigue en pendientes.');
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _blockedCard(InboxItem i) {
+    return Card(
+      child: ListTile(
+        title: Text('Remitente no autorizado: ${i.senderName}'),
+        subtitle: Text('ID ${i.senderId}'),
+        trailing: widget.isMaster
+            ? TextButton(
+                onPressed: () => _authorize(i.senderId),
+                child: const Text('Autorizar'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _card(PendingEntry e) {
+    final i = e.item;
+    final sel = _sel[e.id] ??= {};
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            if (i.text.isNotEmpty) Text(i.text),
+            const SizedBox(height: 4),
+            Text(
+              sel.isEmpty
+                  ? 'No hay grupos relacionados'
+                  : 'Se enviará a: ${_groups.where((g) => sel.contains(g.id)).map((g) => g.name).join(", ")}',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final g in _groups)
+                  FilterChip(
+                    label: Text(
+                      g.telegramChatId.isEmpty
+                          ? '${g.name} (sin canal)'
+                          : g.name,
+                    ),
+                    selected: sel.contains(g.id),
+                    onSelected: (on) =>
+                        setState(() => on ? sel.add(g.id) : sel.remove(g.id)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: _busy || sel.isEmpty ? null : () => _send(e),
+                  child: Text('Enviar (${sel.length})'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy ? null : () => _discard(e),
+                  child: const Text('Descartar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = _entries.isEmpty && _blocked.isEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pendientes'),
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Text(_error!))
+          : empty
+          ? const Center(child: Text('No hay mensajes pendientes.'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  '${_entries.length} de $pendingMax pendientes · '
+                  'caducan a los $pendingDays días',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_waiting > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Lleno: $_waiting mensajes esperan en Telegram '
+                      '(se pierden a las 24 h). Envía o descarta alguno.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                for (final i in _blocked) _blockedCard(i),
+                for (final e in _entries) _card(e),
+              ],
+            ),
+    );
+  }
+}
