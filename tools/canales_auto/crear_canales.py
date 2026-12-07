@@ -21,6 +21,7 @@ def main():
     ap.add_argument("--crear", action="store_true", help="Crea de verdad. Sin esto es simulacro.")
     ap.add_argument("--max", type=int, default=3, help="Máximo de canales a crear en esta ejecución.")
     ap.add_argument("--solo", default="", help="Solo grupos cuyo nombre contenga este texto.")
+    ap.add_argument("--excluir", default="", help="Grupos a excluir, separados por ;")
     a = ap.parse_args()
 
     firebase_admin.initialize_app(credentials.Certificate(CFG["service_account"]))
@@ -36,6 +37,8 @@ def main():
         if not name or str(data.get("telegramChatId", "")).strip():
             continue
         if a.solo and a.solo.lower() not in name.lower():
+            continue
+        if any(x.strip().lower() == name.lower() for x in a.excluir.split(";") if x.strip()):
             continue
         pend.append((d.id, name))
     print(f"Sin canal: {len(pend)}")
