@@ -37,8 +37,12 @@ Future<T> _withClient<T>(
 Future<List<List<Object?>>> fetchCensusRows(
   String sheetId, {
   bool background = false,
-}) {
-  if (kIsWeb) return fetchRowsProxy(sheetId);
+}) async {
+  try {
+    return await fetchRowsProxy(sheetId);
+  } catch (_) {
+    if (kIsWeb) rethrow;
+  }
   return _withClient((c) async {
     final r = await SheetsApi(c).spreadsheets.values.get(sheetId, 'A:Z');
     return r.values ?? [];

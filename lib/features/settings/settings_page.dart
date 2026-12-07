@@ -61,8 +61,14 @@ class _SettingsPageState extends State<SettingsPage> {
         _toast('El token está vacío: no se guarda.');
         return;
       }
-      if (mounted) setState(() => _hasSaved = true);
-      _toast('Token guardado en este dispositivo');
+      await _store.saveChat(_chat.text);
+      final back = await _store.read();
+      if (mounted) setState(() => _hasSaved = back.isNotEmpty);
+      _toast(
+        back.isNotEmpty
+            ? 'Token y canal guardados en este dispositivo'
+            : 'No se pudo verificar el guardado.',
+      );
     } catch (_) {
       _toast('No se pudo guardar el token.');
     }
@@ -104,14 +110,6 @@ class _SettingsPageState extends State<SettingsPage> {
             obscureText: true,
             decoration: const InputDecoration(labelText: 'Token del bot'),
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton(
-              onPressed: _loaded ? _saveToken : null,
-              child: const Text('Guardar token'),
-            ),
-          ),
           const SizedBox(height: 24),
           const Text(
             'Mensaje de prueba',
@@ -120,18 +118,24 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 8),
           TextField(
             controller: _chat,
-            onChanged: (v) => _loaded ? _store.saveChat(v) : null,
             decoration: const InputDecoration(
               labelText: 'ID del canal de prueba (-100... o @canal)',
             ),
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ElevatedButton(
-              onPressed: _busy ? null : _sendTest,
-              child: const Text('Enviar prueba'),
-            ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: _loaded ? _saveToken : null,
+                child: const Text('Guardar token y canal'),
+              ),
+              ElevatedButton(
+                onPressed: _busy ? null : _sendTest,
+                child: const Text('Enviar prueba'),
+              ),
+            ],
           ),
         ],
       ),
