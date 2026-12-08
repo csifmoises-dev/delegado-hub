@@ -6,6 +6,19 @@ import '../census/census_person.dart';
 import '../census/census_source.dart';
 import 'group_members.dart';
 import 'group_model.dart';
+import 'groups_pdf.dart';
+
+/// Afiliados activos que no encajan en ningún grupo con filtros.
+List<CensusPerson> ungroupedPeople(
+  List<CensusPerson> people,
+  List<Group> groups,
+) {
+  final active = groups.where((g) => !g.legacy && !g.coversAll).toList();
+  return [
+    for (final p in people)
+      if (p.isActive && !active.any((g) => belongsTo(g, p))) p,
+  ]..sort((a, b) => a.name.compareTo(b.name));
+}
 
 class UngroupedTab extends StatelessWidget {
   const UngroupedTab({super.key, required this.people, required this.groups});
@@ -18,19 +31,28 @@ class UngroupedTab extends StatelessWidget {
     if (people.isEmpty) {
       return const Center(child: Text('Censo no cargado todavía.'));
     }
-    final active = groups.where((g) => !g.legacy && !g.coversAll).toList();
-    final list = [
-      for (final p in people)
-        if (p.isActive && !active.any((g) => belongsTo(g, p))) p,
-    ]..sort((a, b) => a.name.compareTo(b.name));
+    final list = ungroupedPeople(people, groups);
     if (list.isEmpty) {
       return const Center(child: Text('Todos los afiliados tienen grupo.'));
     }
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text('${list.length} afiliados activos sin ningún grupo'),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${list.length} afiliados activos sin ningún grupo',
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => exportUngroupedPdf(list),
+                icon: const Icon(Icons.picture_as_pdf),
+                label: const Text('PDF'),
+              ),
+            ],
+          ),
         ),
         Expanded(
           child: ListView.builder(

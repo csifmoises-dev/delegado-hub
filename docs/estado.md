@@ -91,3 +91,5 @@ PS C:\Programacion\GrupoDifusion\delegado_hub\tools\canales_auto>
 - Revisar las 79 personas activas con categoría en blanco (20 son DESEMPLEADOS).
 - Sin grupo en la lista, se mantienen: veterinarios, MEDICO DCCU, jefes.
 - Canales de Telegram: crear solo cuando el grupo tenga gente (crear_canales.py --crear --solo "NOMBRE" --max 1).
+Hecho: PDF de grupos y miembros (pestaña Grupos) y PDF de afiliados sin grupo (pestaña Sin grupo), en groups_pdf.dart. Reutiliza pdf y printing.
+Abierto: crear los canales de Telegram que faltan con crear_canales.py (--crear, por tandas).

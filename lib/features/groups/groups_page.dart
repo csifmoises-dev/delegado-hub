@@ -9,6 +9,7 @@ import 'auto_groups.dart';
 import 'group_form_page.dart';
 import 'group_members.dart';
 import 'group_model.dart';
+import 'groups_pdf.dart';
 import 'groups_repository.dart';
 import 'link_channels_page.dart';
 import 'ungrouped_tab.dart';
@@ -164,6 +165,19 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
     }
     return ListView(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: people.isEmpty
+                  ? null
+                  : () => exportGroupsPdf(groups, people),
+              icon: const Icon(Icons.picture_as_pdf),
+              label: const Text('PDF de grupos y miembros'),
+            ),
+          ),
+        ),
         if (people.isEmpty)
           Padding(
             padding: const EdgeInsets.all(12),
