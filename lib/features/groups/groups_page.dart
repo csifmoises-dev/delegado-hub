@@ -9,6 +9,8 @@ import 'auto_groups.dart';
 import 'group_form_page.dart';
 import 'group_members.dart';
 import 'group_model.dart';
+import 'package:flutter/services.dart';
+import 'category_audit.dart';
 import 'groups_pdf.dart';
 import 'groups_repository.dart';
 import 'link_channels_page.dart';
@@ -73,6 +75,16 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
     ).push(MaterialPageRoute(builder: (_) => GroupFormPage(group: g)));
   }
 
+  Future<void> _audit(List<CensusPerson> people) async {
+    if (people.isEmpty) {
+      _toast('Censo no cargado todavía.');
+      return;
+    }
+    final groups = await _repo.watchAll().first;
+    final text = await buildCategoryAudit(people, groups);
+    await Clipboard.setData(ClipboardData(text: text));
+    _toast('Informe copiado. Pulsa Ctrl+V en el chat.');
+  }
   void _detect() {
     Navigator.of(
       context,
@@ -110,6 +122,11 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
         appBar: AppBar(
           title: const Text('Grupos'),
           actions: [
+            IconButton(
+              tooltip: 'Informe de categorías (copia al portapapeles)',
+              icon: const Icon(Icons.fact_check),
+              onPressed: () => _audit(people),
+            ),
             IconButton(
               tooltip: 'Detectar canales de Telegram',
               icon: const Icon(Icons.link),
