@@ -48,6 +48,7 @@ class _PendingPageState extends State<PendingPage> {
   final _allowedRepo = AllowedUsersRepository();
   final _repo = PendingRepository();
   final _sel = <String, Set<String>>{};
+  final _shown = <String>{};
   List<PendingEntry> _entries = [];
   List<InboxItem> _blocked = [];
   List<Group> _groups = [];
@@ -361,7 +362,22 @@ class _PendingPageState extends State<PendingPage> {
             const SizedBox(height: 4),
             Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
-            if (chosen.isEmpty)
+            if (!_shown.contains(e.id))
+              Row(
+                children: [
+                  Text(
+                    sel.isEmpty
+                        ? 'Sin propuesta'
+                        : '${sel.length} grupos seleccionados',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _shown.add(e.id)),
+                    child: const Text('Mostrar grupos'),
+                  ),
+                ],
+              )
+            else if (chosen.isEmpty)
               const Text(
                 'Sin propuesta. Usa "Elegir grupo" para escoger destino.',
                 style: TextStyle(fontSize: 12),

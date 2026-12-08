@@ -117,4 +117,6 @@ const Map<String, List<String>> desiredGroups = {
   'Personal Lavandería - Planchado': ['LAVANDERIA Y PLANCHADO'],
   'Peón': ['PEON'],
   'Pinche': ['PINCHE'],
+  'Médico/a de Familia en Unidades de Urgencia Hospitalaria / Servicios de Cuidados Críticos y Urgencias (SCCU)': [],
+  'Veterinario/a': ['VETERINARIO'],
 };

@@ -73,3 +73,21 @@ Sin canal: 45
 [bot admin] PEON
 [guardado en la app] PEON
 PS C:\Programacion\GrupoDifusion\delegado_hub\tools\canales_auto> 
+## PENDIENTE DE INVESTIGAR (recordar al retomar)
+- BEMBIBRE BLANCO, MARIA DEL PILAR (H. Valme, jefe de servicio, interina sustituta): categoría real desconocida. Provisional = Técnico/a Función Administrativa. Averiguar su categoría base.
+- VARGAS MUÑOZ, ENRIQUE JOSE (Dispositivo de Apoyo, "Gestión y Servicios Comunes"): categoría real desconocida.
+- GARCIA MARTINEZ, MANUEL (H. Valme) y ESCUDERO PAZOS, MARIA DOLORES (centro desconocido), ambos "MEDICO": averiguar especialidad.
+
+## Recategorizar en la ficha del censo (nombre oficial exacto)
+- Médico/a de Familia: Rodríguez Izquierdo, Cortés Moreno, Espigares Jiménez, Palomino Páez, Pavón Gómez.
+- Epidemiólogo/a de Atención Primaria: Roldán López.
+- Farmacéutico/a de Atención Primaria: Fernández López, Framiñán Torres.
+- FEA Farmacia Hospitalaria: Panadero Ruz, Jiménez Bellido, Rosales Jaren.
+- Enfermero/a Especialista Familiar y Comunitaria: Barroso Rodríguez (confirmar).
+- Técnico/a Función Administrativa: Álvarez Villa (TFA), Romero Castillo, Cobo Muñoz, Jiménez Guerrero, Bembibre Blanco (provisional).
+- Administrativo/a: Amoreti Morales.
+- FEA Obstetricia y Ginecología: Salas Álvarez (MIR).
+- Médico/a de Familia en Unidades de Urgencia Hospitalaria / Servicios de Cuidados Críticos y Urgencias (SCCU): Donoso Guisado (grupo ya creado). Después borrar FEA URGENCIAS con borrar_duplicados.py.
+- Revisar las 79 personas activas con categoría en blanco (20 son DESEMPLEADOS).
+- Sin grupo en la lista, se mantienen: veterinarios, MEDICO DCCU, jefes.
+- Canales de Telegram: crear solo cuando el grupo tenga gente (crear_canales.py --crear --solo "NOMBRE" --max 1).
