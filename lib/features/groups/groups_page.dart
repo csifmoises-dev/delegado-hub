@@ -1,7 +1,8 @@
-﻿// lib/features/groups/groups_page.dart
+// lib/features/groups/groups_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../census/census_person.dart';
 import '../census/census_providers.dart';
 import '../census/census_source.dart';
 import 'auto_groups.dart';
@@ -10,6 +11,7 @@ import 'group_members.dart';
 import 'group_model.dart';
 import 'groups_repository.dart';
 import 'link_channels_page.dart';
+import 'ungrouped_tab.dart';
 
 String _summary(Group g) {
   if (g.legacy) return 'Formato antiguo: ábrelo y vuelve a guardarlo';
@@ -101,73 +103,94 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
   Widget build(BuildContext context) {
     final census = ref.watch(censusProviderFor(censusSources.first));
     final people = census.people;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Grupos'),
-        actions: [
-          IconButton(
-            tooltip: 'Detectar canales de Telegram',
-            icon: const Icon(Icons.link),
-            onPressed: _detect,
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Grupos'),
+          actions: [
+            IconButton(
+              tooltip: 'Detectar canales de Telegram',
+              icon: const Icon(Icons.link),
+              onPressed: _detect,
+            ),
+          ],
+          bottom: const TabBar(
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: Colors.white,
+            labelStyle: TextStyle(fontWeight: FontWeight.bold),
+            tabs: [Tab(text: 'Grupos'), Tab(text: 'Sin grupo')],
           ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'Nuevo grupo',
-        onPressed: _open,
-        child: const Icon(Icons.add),
-      ),
-      body: StreamBuilder<List<Group>>(
-        stream: _repo.watchAll(),
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return const Center(
-              child: Text('No se pudieron cargar los grupos.'),
+        ),
+        floatingActionButton: FloatingActionButton(
+          tooltip: 'Nuevo grupo',
+          onPressed: _open,
+          child: const Icon(Icons.add),
+        ),
+        body: StreamBuilder<List<Group>>(
+          stream: _repo.watchAll(),
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return const Center(
+                child: Text('No se pudieron cargar los grupos.'),
+              );
+            }
+            if (!snap.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final groups = snap.data!;
+            return TabBarView(
+              children: [
+                _groupsList(groups, people, census),
+                UngroupedTab(people: people, groups: groups),
+              ],
             );
-          }
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final groups = snap.data!;
-          if (groups.isEmpty) {
-            return const Center(
-              child: Text('Todavía no hay grupos. Se crean al cargar el censo.'),
-            );
-          }
-          return ListView(
-            children: [
-              if (people.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    census.loading
-                        ? 'Cargando el censo para contar miembros...'
-                        : 'No se pudo leer el censo, no se cuentan miembros.',
-                  ),
-                ),
-              for (final g in groups)
-                ListTile(
-                  title: Text(g.name),
-                  subtitle: Text(
-                    g.telegramChatId.isEmpty
-                        ? '⚠ Falta canal  ·  ${_summary(g)}'
-                        : _summary(g),
-                  ),
-                  onTap: () => _open(g),
-                  leading: people.isEmpty
-                      ? null
-                      : CircleAvatar(
-                          child: Text('${membersOf(g, people).length}'),
-                        ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _confirmDelete(g),
-                  ),
-                ),
-            ],
-          );
-        },
+          },
+        ),
       ),
+    );
+  }
+
+  Widget _groupsList(
+    List<Group> groups,
+    List<CensusPerson> people,
+    CensusState census,
+  ) {
+    if (groups.isEmpty) {
+      return const Center(
+        child: Text('Todavía no hay grupos. Se crean al cargar el censo.'),
+      );
+    }
+    return ListView(
+      children: [
+        if (people.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              census.loading
+                  ? 'Cargando el censo para contar miembros...'
+                  : 'No se pudo leer el censo, no se cuentan miembros.',
+            ),
+          ),
+        for (final g in groups)
+          ListTile(
+            title: Text(g.name),
+            subtitle: Text(
+              g.telegramChatId.isEmpty
+                  ? '⚠ Falta canal  ·  ${_summary(g)}'
+                  : _summary(g),
+            ),
+            onTap: () => _open(g),
+            leading: people.isEmpty
+                ? null
+                : CircleAvatar(child: Text('${membersOf(g, people).length}')),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => _confirmDelete(g),
+            ),
+          ),
+      ],
     );
   }
 }
