@@ -50,3 +50,26 @@ Siguiente: paso B = Pendientes con solo 2 o 3 propuestas (sin listado enorme), b
 Después: validar tabla de colectivos (A1, A2, C1, C2, Gestión y Servicios), palabras clave por grupo, reglas por tema (traslados, carrera profesional, bolsa, oposiciones), envío automático con la app abierta, canales generales TODOS y ACTIVOS.
 Abierto: Pendientes puede borrar de la cola de Telegram las actualizaciones de canal antes de que el detector las lea; token del bot que se pierde (revisar allowBackup en AndroidManifest); cuelgue al dar permisos en Android; commit de Git pendiente.
 Que en el archivo pendiente no mep onga todas las cateogrias, queiro el boton de Lanzados  o pendinets para poder mandar a la categoria q sea , pero con un desplegable no todo el lsitaod, q visualkmente queda muy feo.
+
+Ultimo comando ejcutado es este python crear_canales.py --crear --max 5 --excluir "Todos;Primaria;GESTION Y SERVICIOS COMUNES;ENFERMERA ESP.;EPIDEM. A.P.;TFA;Prueba"
+
+NEcesito crear el id canal de todos los grupos, estamos en proceso, seria el sigueinte paso.
+A.P.;TFA;Prueba"
+Grupos leídos en 'groups': 53
+Sin canal: 45
+[creado] TEC. FARMACIA -> -1005652595821
+[bot admin] TEC. FARMACIA
+[guardado en la app] TEC. FARMACIA
+[creado] TEC. DOCUMENTACION -> -1006096962080
+[bot admin] TEC. DOCUMENTACION
+[guardado en la app] TEC. DOCUMENTACION
+[creado] FEA OFTALMOLOGIA -> -1005967247459
+[bot admin] FEA OFTALMOLOGIA
+[guardado en la app] FEA OFTALMOLOGIA
+[creado] CELADOR -> -1005637723283
+[bot admin] CELADOR
+[guardado en la app] CELADOR
+[creado] PEON -> -1005997007173
+[bot admin] PEON
+[guardado en la app] PEON
+PS C:\Programacion\GrupoDifusion\delegado_hub\tools\canales_auto> 
