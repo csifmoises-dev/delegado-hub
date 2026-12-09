@@ -93,3 +93,7 @@ PS C:\Programacion\GrupoDifusion\delegado_hub\tools\canales_auto>
 - Canales de Telegram: crear solo cuando el grupo tenga gente (crear_canales.py --crear --solo "NOMBRE" --max 1).
 Hecho: PDF de grupos y miembros (pestaña Grupos) y PDF de afiliados sin grupo (pestaña Sin grupo), en groups_pdf.dart. Reutiliza pdf y printing.
 Abierto: crear los canales de Telegram que faltan con crear_canales.py (--crear, por tandas).
+
+Censo AGS Sur limpiado el 08-09/12/2026: 58 duplicados fusionados (se conserva la fila con DNI y las demás categorías pasan a secundarias), categorías normalizadas (Celador/a, Auxiliar Administrativo/a...), desempleados solo con centro DESEMPLEADOS y 31 categorías puestas. 20 desempleados añadidos a la hoja de Contactos.
+Pendiente: 31 afiliados sin categoría (17 de H. Valme y otros, 14 desempleados; incluye GESTION Y SERVICIOS y DESCONOCIDO), 3 con secundaria DESEMPLEADOS y centro H. VALME (BUENAVISTA, PEREZ DURAN, SALAS MORO), grupo DESEMPLEADOS a definir por Centros, revisar grupos con nombres de categoría antiguos, sincronizarAgenda aún en SIMULACRO (261 contactos por crear).
+Siguiente: sincronizarAgenda con SIMULACRO=false, después token del bot (paso 37 después).
