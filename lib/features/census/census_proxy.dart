@@ -1,8 +1,9 @@
 ﻿// lib/features/census/census_proxy.dart
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
 
 const _url =
     'https://script.google.com/macros/s/AKfycbxe6YelenU5E24Vs5Ddj8u-hT3Xtd9sBiiIC3WIVlGwrCTIMc4Pdco3Hzdvs_3pLyJOKQ/exec';
@@ -12,57 +13,36 @@ const _limit = Duration(seconds: 60);
 Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
   try {
     return await _once(body);
-  } on DioException {
+  } on StateError {
+    rethrow;
+  } catch (_) {
     try {
       return await _once(body);
-    } on DioException catch (e) {
-      final code = e.response?.statusCode;
-      throw StateError(
-        'Sin conexión con el censo (${e.type.name}'
-        '${code != null ? ', código $code' : ''}).',
-      );
+    } on StateError {
+      rethrow;
+    } catch (e) {
+      throw StateError('Sin conexión con el censo (v5, ${e.runtimeType}).');
     }
   }
 }
 
 Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
-  final token = await FirebaseAuth.instance.currentUser?.getIdToken().timeout(
-    _limit,
-    onTimeout: () => throw StateError('Firebase no responde.'),
-  );
+  final token = await FirebaseAuth.instance.currentUser?.getIdToken();
   if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
-  // Sin sendTimeout: en la web fuerza una comprobación CORS que falla.
-  final dio = Dio(BaseOptions(connectTimeout: _limit, receiveTimeout: _limit));
-  bool ok(int? s) => s != null && s < 400;
-  var r = await dio.post(
-    _url,
-    data: jsonEncode({...body, 'idToken': token}),
-    options: Options(
-      contentType: 'text/plain;charset=utf-8',
-      responseType: ResponseType.plain,
-      followRedirects: false,
-      validateStatus: ok,
-    ),
-  );
-  var hops = 0;
-  while ([301, 302, 303].contains(r.statusCode) && hops < 3) {
-    final loc = r.headers.value('location');
-    if (loc == null) break;
-    r = await dio.get(
-      loc,
-      options: Options(
-        responseType: ResponseType.plain,
-        followRedirects: false,
-        validateStatus: ok,
-      ),
-    );
-    hops++;
-  }
-  final raw = '${r.data}';
+  // Sin cabeceras propias: así la petición es "simple" y el navegador
+  // no pide comprobación CORS previa. Los redirecciones las sigue solo.
+  final r = await http
+      .post(Uri.parse(_url), body: jsonEncode({...body, 'idToken': token}))
+      .timeout(
+        _limit,
+        onTimeout: () =>
+            throw StateError('El censo tarda demasiado en responder (v5).'),
+      );
+  final raw = utf8.decode(r.bodyBytes);
   if (!raw.trimLeft().startsWith('{')) {
     throw StateError(
-      'El script no devolvió datos (revisa que la implementación '
-      'tenga acceso para "Cualquier usuario").',
+      'El script no devolvió datos (v5, código ${r.statusCode}). '
+      'Revisa que la implementación tenga acceso para "Cualquier usuario".',
     );
   }
   final json = jsonDecode(raw) as Map<String, dynamic>;

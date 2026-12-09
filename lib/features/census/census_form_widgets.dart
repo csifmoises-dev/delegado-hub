@@ -69,7 +69,9 @@ class CensusOptionField extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final items = <String>{...options};
-    if (value.isNotEmpty) items.add(value);
+    // El valor actual solo se añade si el campo admite valores libres.
+    // En listas cerradas (categoría oficial) no se cuela el valor antiguo.
+    if (value.isNotEmpty && allowNew) items.add(value);
     final list = items.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final result = await showDialog<String>(
