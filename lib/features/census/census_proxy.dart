@@ -7,20 +7,60 @@ import 'package:firebase_auth/firebase_auth.dart';
 const _url =
     'https://script.google.com/macros/s/AKfycbxe6YelenU5E24Vs5Ddj8u-hT3Xtd9sBiiIC3WIVlGwrCTIMc4Pdco3Hzdvs_3pLyJOKQ/exec';
 
+const _limit = Duration(seconds: 25);
+
 Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
-  final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+  final token = await FirebaseAuth.instance.currentUser?.getIdToken().timeout(
+    _limit,
+    onTimeout: () => throw StateError('Firebase no responde.'),
+  );
   if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
-  final r = await Dio().post(
-    _url,
-    data: jsonEncode({...body, 'idToken': token}),
-    options: Options(
-      contentType: 'text/plain;charset=utf-8',
-      responseType: ResponseType.plain,
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: _limit,
+      sendTimeout: _limit,
+      receiveTimeout: _limit,
     ),
   );
-  final json = jsonDecode(r.data as String) as Map<String, dynamic>;
-  if (json['ok'] != true) throw StateError('${json['error']}');
-  return json;
+  bool ok(int? s) => s != null && s < 400;
+  try {
+    var r = await dio.post(
+      _url,
+      data: jsonEncode({...body, 'idToken': token}),
+      options: Options(
+        contentType: 'text/plain;charset=utf-8',
+        responseType: ResponseType.plain,
+        followRedirects: false,
+        validateStatus: ok,
+      ),
+    );
+    var hops = 0;
+    while ([301, 302, 303].contains(r.statusCode) && hops < 3) {
+      final loc = r.headers.value('location');
+      if (loc == null) break;
+      r = await dio.get(
+        loc,
+        options: Options(
+          responseType: ResponseType.plain,
+          followRedirects: false,
+          validateStatus: ok,
+        ),
+      );
+      hops++;
+    }
+    final raw = '${r.data}';
+    if (!raw.trimLeft().startsWith('{')) {
+      throw StateError(
+        'El script no devolvió datos (revisa que la implementación '
+        'tenga acceso para "Cualquier usuario").',
+      );
+    }
+    final json = jsonDecode(raw) as Map<String, dynamic>;
+    if (json['ok'] != true) throw StateError('${json['error']}');
+    return json;
+  } on DioException catch (e) {
+    throw StateError('Sin conexión con el censo (${e.type.name}).');
+  }
 }
 
 Future<List<List<Object?>>> fetchRowsProxy(String sheetId) async {

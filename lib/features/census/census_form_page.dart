@@ -1,4 +1,4 @@
-// lib/features/census/census_form_page.dart
+﻿// lib/features/census/census_form_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,8 +39,9 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     CensusKeys.status,
     CensusKeys.bajaReason,
   ];
+  // Valores nuevos que se guardan en la pestaña LISTAS (la categoría no:
+  // solo existe la lista oficial de los grupos).
   static const _listKeys = {
-    CensusKeys.category,
     CensusKeys.link,
     CensusKeys.center,
     CensusKeys.service,
@@ -81,6 +82,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
 
   bool get _isSmall => widget.source.sheetId == censusSources.first.sheetId;
 
+  /// Lista oficial de categorías (los grupos). Vacía si no ha llegado.
+  List<String> get _official =>
+      mergeOptions(_saved[CensusKeys.category] ?? const [], const []);
+
   /// Secundarias elegidas, sin la que ya sea la principal.
   List<String> get _extraClean {
     final main = _sel[CensusKeys.category]!.trim().toLowerCase();
@@ -92,10 +97,13 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
 
   List<String> get _extraOptions {
     final main = _sel[CensusKeys.category]!.trim().toLowerCase();
-    final all = mergeOptions([
-      ...optionsFor(_people, CensusKeys.category),
-      for (final p in _people) ...p.secondary,
-    ], _saved[CensusKeys.category] ?? const []);
+    final official = _official;
+    final all = official.isNotEmpty
+        ? official
+        : mergeOptions([
+            ...optionsFor(_people, CensusKeys.category),
+            for (final p in _people) ...p.secondary,
+          ], const []);
     return [
       for (final v in all)
         if (v.toLowerCase() != main) v,
@@ -233,15 +241,20 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     bool allowNew = true,
     List<String>? fixed,
   }) {
-    final options = mergeOptions(
-      fixed ?? optionsFor(_people, key),
-      _saved[key] ?? const [],
-    );
+    final isCategory = key == CensusKeys.category;
+    final official = isCategory ? _official : const <String>[];
+    final onlyOfficial = isCategory && official.isNotEmpty;
+    final options = onlyOfficial
+        ? official
+        : mergeOptions(
+            fixed ?? optionsFor(_people, key),
+            _saved[key] ?? const [],
+          );
     return CensusOptionField(
       label: label,
       value: _sel[key]!,
       options: options,
-      allowNew: allowNew,
+      allowNew: onlyOfficial ? false : allowNew,
       onChanged: (v) {
         setState(() => _sel[key] = v);
         _remember(key, v, options);
@@ -257,9 +270,6 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       options: options,
       onChanged: (list) {
         setState(() => _extra = list);
-        for (final v in list) {
-          _remember(CensusKeys.category, v, options);
-        }
       },
     );
   }

@@ -1,4 +1,4 @@
-﻿// lib/features/census/census_google.dart
+// lib/features/census/census_google.dart
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:googleapis/sheets/v4.dart';
 import 'package:googleapis_auth/googleapis_auth.dart';
@@ -27,8 +27,10 @@ Future<T> _withClient<T>(
     return await once();
   } on StateError {
     rethrow;
-  } catch (_) {
-    if (!resetOnError || !await hasGoogleSession()) rethrow;
+  } catch (e) {
+    final authFailed =
+        e is AccessDeniedException || '$e'.contains('invalid_grant');
+    if (!authFailed || !resetOnError || !await hasGoogleSession()) rethrow;
     await signOutGoogle();
     return once();
   }
