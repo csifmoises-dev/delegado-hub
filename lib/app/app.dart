@@ -1,4 +1,5 @@
-﻿import 'package:material_ui/material_ui.dart';
+﻿// lib/app/app.dart
+import 'package:material_ui/material_ui.dart';
 
 import 'auth_gate.dart';
 import 'theme/app_theme.dart';
@@ -12,6 +13,14 @@ class App extends StatelessWidget {
       title: 'CSIF Delegado Hub',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      // Todo el texto de la app se puede seleccionar y copiar.
+      builder: (context, child) => Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (_) => SelectionArea(child: child ?? const SizedBox()),
+          ),
+        ],
+      ),
       home: const AuthGate(),
     );
   }

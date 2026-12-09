@@ -17,11 +17,9 @@ Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
       return await _once(body);
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      final msg = e.message;
       throw StateError(
         'Sin conexión con el censo (${e.type.name}'
-        '${code != null ? ', código $code' : ''}'
-        '${msg != null ? ': $msg' : ''}).',
+        '${code != null ? ', código $code' : ''}).',
       );
     }
   }
@@ -33,13 +31,8 @@ Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
     onTimeout: () => throw StateError('Firebase no responde.'),
   );
   if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
-  final dio = Dio(
-    BaseOptions(
-      connectTimeout: _limit,
-      sendTimeout: _limit,
-      receiveTimeout: _limit,
-    ),
-  );
+  // Sin sendTimeout: en la web fuerza una comprobación CORS que falla.
+  final dio = Dio(BaseOptions(connectTimeout: _limit, receiveTimeout: _limit));
   bool ok(int? s) => s != null && s < 400;
   var r = await dio.post(
     _url,
