@@ -1,4 +1,5 @@
-﻿// lib/features/groups/group_form_page.dart
+import '../census/census_official.dart';
+// lib/features/groups/group_form_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -101,7 +102,7 @@ class _GroupFormPageState extends ConsumerState<GroupFormPage> {
     final categories = mergeOptions([
       ...optionsFor(people, CensusKeys.category),
       for (final p in people) ...p.secondary,
-    ], _saved[CensusKeys.category] ?? const []);
+    ], (_saved[CensusKeys.category]?.isNotEmpty ?? false) ? _saved[CensusKeys.category]! : kCategoriasOficiales);
     final links = mergeOptions(
       optionsFor(people, CensusKeys.link),
       _saved[CensusKeys.link] ?? const [],

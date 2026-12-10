@@ -1,3 +1,4 @@
+import 'census_official.dart';
 // lib/features/census/new_person_page.dart
 import 'package:material_ui/material_ui.dart';
 
@@ -50,7 +51,7 @@ class _NewPersonPageState extends State<NewPersonPage> {
       final l = await fetchListsProxy(widget.sheetId);
       if (!mounted) return;
       setState(() {
-        _lists = l;
+        _lists = {...l, if ((l['CATEGORIA'] ?? const <String>[]).isEmpty) 'CATEGORIA': kCategoriasOficiales};
         _loading = false;
       });
     } catch (e) {

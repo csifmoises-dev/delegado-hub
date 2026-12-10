@@ -1,4 +1,5 @@
-﻿// lib/features/census/census_form_page.dart
+import 'census_official.dart';
+// lib/features/census/census_form_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -83,8 +84,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   bool get _isSmall => widget.source.sheetId == censusSources.first.sheetId;
 
   /// Lista oficial de categorías (los grupos). Vacía si no ha llegado.
-  List<String> get _official =>
-      mergeOptions(_saved[CensusKeys.category] ?? const [], const []);
+  List<String> get _official {
+    final s = _saved[CensusKeys.category] ?? const <String>[];
+    return s.isNotEmpty ? mergeOptions(s, const []) : kCategoriasOficiales;
+  }
 
   /// Secundarias elegidas, sin la que ya sea la principal.
   List<String> get _extraClean {

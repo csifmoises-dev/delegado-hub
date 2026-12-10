@@ -1,4 +1,5 @@
-﻿// lib/features/groups/group_model.dart
+// lib/features/groups/group_model.dart
+import 'group_renames.dart';
 
 class Group {
   const Group({
@@ -57,7 +58,7 @@ class Group {
       name: (json['name'] as String?) ?? '(sin nombre)',
       areas: strings(json['areas']),
       centers: strings(json['centers']),
-      categories: strings(json['categories']),
+      categories: renameCategories(strings(json['categories'])),
       links: strings(json['links']),
       telegramChatId: (json['telegramChatId'] as String?) ?? '',
       inviteLink: (json['inviteLink'] as String?) ?? '',
