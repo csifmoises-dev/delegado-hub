@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'census_form_widgets.dart';
+import 'census_multi_field.dart';
+import 'census_official.dart';
 import 'census_options.dart';
 import 'census_person.dart';
 import 'census_providers.dart';
@@ -36,6 +38,7 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
   final _phone = TextEditingController();
   final _email = TextEditingController();
   final Map<String, String> _sel = {for (final k in _selKeys) k: ''};
+  List<String> _extra = [];
   bool _saving = false;
   String? _error;
 
@@ -51,6 +54,14 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
   List<CensusPerson> get _people =>
       ref.read(censusProviderFor(widget.source)).people;
 
+  List<String> get _extraClean {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    return [
+      for (final v in _extra)
+        if (v.toLowerCase() != main) v,
+    ];
+  }
+
   Map<String, String> _values() => {
     CensusKeys.name: _name.text.trim(),
     CensusKeys.dni: _dni.text.trim().toUpperCase(),
@@ -58,6 +69,8 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
     CensusKeys.email: _email.text.trim(),
     for (final e in _sel.entries)
       if (e.value.isNotEmpty) e.key: e.value,
+    if (_extraClean.isNotEmpty)
+      CensusKeys.categoryExtra: joinCategories(_extraClean),
     CensusKeys.status: 'ACTIVO',
   };
 
@@ -161,12 +174,26 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
   }
 
   Widget _opt(String label, String key) {
+    final isCat = key == CensusKeys.category;
     return CensusOptionField(
       label: label,
       value: _sel[key]!,
-      options: optionsFor(_people, key),
+      options: isCat ? kCategoriasOficiales : optionsFor(_people, key),
       allowNew: false,
       onChanged: (v) => setState(() => _sel[key] = v),
+    );
+  }
+
+  Widget _extraField() {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    return CensusMultiField(
+      label: 'Categorías secundarias',
+      values: _extraClean,
+      options: [
+        for (final v in kCategoriasOficiales)
+          if (v.toLowerCase() != main) v,
+      ],
+      onChanged: (list) => setState(() => _extra = list),
     );
   }
 
@@ -208,7 +235,8 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
               CensusSection(
                 title: 'Puesto',
                 children: [
-                  _opt('Categoría', CensusKeys.category),
+                  _opt('Categoría (principal)', CensusKeys.category),
+                  _extraField(),
                   _opt('Vinculación', CensusKeys.link),
                   _opt('Centro de trabajo', CensusKeys.center),
                   _opt('Servicio', CensusKeys.service),

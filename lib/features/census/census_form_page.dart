@@ -53,7 +53,8 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   late final _phone = TextEditingController(text: widget.person.phone);
   late final _email = TextEditingController(text: widget.person.email);
   late final Map<String, String> _sel = {
-    for (final k in _selKeys) k: widget.person.get(k),
+    for (final k in _selKeys)
+      k: (k == CensusKeys.status && widget.person.get(k).isEmpty) ? 'ACTIVO' : widget.person.get(k),
   };
   late List<String> _extra = [...widget.person.secondary];
   late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
