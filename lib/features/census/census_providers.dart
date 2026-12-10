@@ -1,8 +1,9 @@
-﻿import 'package:file_picker/file_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'census_google.dart';
 import 'census_person.dart';
+import 'census_proxy.dart';
 import 'census_reader.dart';
 import 'census_source.dart';
 
@@ -74,6 +75,17 @@ class CensusNotifier extends Notifier<CensusState> {
     } catch (_) {
       state = const CensusState(error: 'No se pudo leer el archivo');
     }
+  }
+
+  Future<List<String>> deletePerson(CensusPerson p) async {
+    final avisos = await deletePersonProxy(
+      source.sheetId,
+      p.row,
+      p.phone,
+      p.name,
+    );
+    await loadFromGoogle();
+    return avisos;
   }
 
   Future<void> savePerson(CensusPerson p, Map<String, String> changes) async {

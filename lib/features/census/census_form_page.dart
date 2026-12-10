@@ -166,6 +166,55 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     return null;
   }
 
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar del censo'),
+        content: Text(
+          '¿Eliminar a ${widget.person.name}?\n\n'
+          'Se borra del censo y también de contactos y de la agenda. '
+          'No se puede deshacer desde la app.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(widget.source).notifier);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.deletePerson(widget.person);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            avisos.isEmpty ? 'Eliminado' : 'Eliminado. ${avisos.join(' ')}',
+          ),
+        ),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo eliminar: $e';
+      });
+    }
+  }
+
   Future<void> _save() async {
     final v = _values();
     final err = _validate(v);
@@ -355,6 +404,15 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                   ),
                 ],
               ),
+              if (_isSmall && canSave)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton.icon(
+                    onPressed: _saving ? null : _delete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Eliminar del censo'),
+                  ),
+                ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),

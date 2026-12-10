@@ -1,4 +1,4 @@
-﻿// lib/features/census/census_proxy.dart
+// lib/features/census/census_proxy.dart
 import 'dart:async';
 import 'dart:convert';
 
@@ -21,7 +21,7 @@ Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
     } on StateError {
       rethrow;
     } catch (e) {
-      throw StateError('Sin conexión con el censo (v5, ${e.runtimeType}).');
+      throw StateError('Sin conexión con el censo (v6, ${e.runtimeType}).');
     }
   }
 }
@@ -30,18 +30,31 @@ Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
   final token = await FirebaseAuth.instance.currentUser?.getIdToken();
   if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
   // Sin cabeceras propias: así la petición es "simple" y el navegador
-  // no pide comprobación CORS previa. Los redirecciones las sigue solo.
-  final r = await http
+  // no pide comprobación CORS previa.
+  var r = await http
       .post(Uri.parse(_url), body: jsonEncode({...body, 'idToken': token}))
       .timeout(
         _limit,
         onTimeout: () =>
-            throw StateError('El censo tarda demasiado en responder (v5).'),
+            throw StateError('El censo tarda demasiado en responder (v6).'),
       );
+  // En Windows/Android la redirección de Apps Script (302) no se sigue sola
+  // tras un POST: se lee la respuesta con GET en la dirección indicada.
+  var saltos = 0;
+  while ({301, 302, 303, 307, 308}.contains(r.statusCode) && saltos < 5) {
+    final loc = r.headers['location'];
+    if (loc == null || loc.isEmpty) break;
+    r = await http.get(Uri.parse(loc)).timeout(
+      _limit,
+      onTimeout: () =>
+          throw StateError('El censo tarda demasiado en responder (v6).'),
+    );
+    saltos++;
+  }
   final raw = utf8.decode(r.bodyBytes);
   if (!raw.trimLeft().startsWith('{')) {
     throw StateError(
-      'El script no devolvió datos (v5, código ${r.statusCode}). '
+      'El script no devolvió datos (v6, código ${r.statusCode}). '
       'Revisa que la implementación tenga acceso para "Cualquier usuario".',
     );
   }
@@ -117,4 +130,20 @@ Map<String, List<String>> _listas(Map<String, dynamic> json) {
 List<String> _avisos(Map<String, dynamic> json) {
   final avisos = (json['avisos'] as List?) ?? [];
   return [for (final a in avisos) '$a'];
+}
+/// Elimina a una persona del censo AGS Sur (y de contactos y agenda).
+Future<List<String>> deletePersonProxy(
+  String sheetId,
+  int row,
+  String phone,
+  String name,
+) async {
+  final json = await _call({
+    'action': 'delete',
+    'sheetId': sheetId,
+    'row': row,
+    'tel': phone,
+    'name': name,
+  });
+  return _avisos(json);
 }
