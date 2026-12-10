@@ -60,21 +60,7 @@ REALES = [
 ]
 
 # nombre de la lista oficial -> nombre con el que está hoy en Firestore
-ALIAS = {
- 'Epidemiólogo/a Atención Primaria': 'Epidemiólogo/a de Atención Primaria',
- 'Técnico/a en Cuidados Auxiliares de Enfermería': 'TCAE',
- 'Técnico/a Especialista en Mantenimiento de Edificios e Instalaciones Industriales': 'TMEI',
- 'Médico/a Familia': 'Médico/a de Familia',
- 'Farmacéutico Atención Primaria': 'Farmacéutico/a de Atención Primaria',
- 'Enfermero/a Especialista en Enfermería de Salud Mental': 'Enfermero/a Especialista en Salud Mental',
- 'Enfermero/a Especialista en Enfermería Obstétrico-Ginecológica (Matrón/a)': 'Enfermero/a Especialista Obstétrico-Ginecológica (Matrón/a)',
- 'Enfermero/a Especialista en Enfermería familiar y comunitaria': 'Enfermero/a Especialista Familiar y Comunitaria',
- 'Enfermero/a Especialista en Enfermería Pediátrica': 'Enfermero/a Especialista Pediátrica',
- 'Técnico/a Superior en Prevención de Riesgos Laborales-Ergonomía y Psicosociología Aplicada': 'Técnico/a Superior PRL - Ergonomía y Psicosociología Aplicada',
- 'Técnico/a Superior en Prevención de Riesgos Laborales-Higiene Industrial': 'Técnico/a Superior PRL - Higiene Industrial',
- 'Técnico/a Superior en Prevención de Riesgos Laborales-Seguridad en el Trabajo': 'Técnico/a Superior PRL - Seguridad en el Trabajo',
- 'Técnico/a Intermedio/a en Prevención de Riesgos Laborales': 'Técnico/a Intermedio/a en PRL',
-}
+ALIAS = {}
 
 def norm(s):
     s = unicodedata.normalize('NFKD', s or '')

@@ -1,103 +1,152 @@
-import argparse, json, random, sys, time
-from pathlib import Path
+﻿import json, sys, time, re, unicodedata
 import firebase_admin
 from firebase_admin import credentials, firestore
 
-BASE = Path(__file__).parent
-CFG = json.loads((BASE / "config.json").read_text(encoding="utf-8"))
-PROG = BASE / "progreso.json"
+APLICAR = '--aplicar' in sys.argv
 
+REALES = [
+ 'FEA Alergología', 'FEA Anatomía Patológica', 'FEA Anestesiología y Reanimación',
+ 'FEA Angiología y Cirugía Vascular', 'FEA Aparato Digestivo', 'FEA Cardiología',
+ 'FEA Cirugía Cardiovascular', 'FEA Cirugía General y Aparato Digestivo',
+ 'FEA Cirugía Oral y Maxilofacial', 'FEA Cirugía Ortopédica y Traumatología',
+ 'FEA Cirugía Pediátrica', 'FEA Cirugía Plástica, Estética y Reparadora',
+ 'FEA Cirugía Torácica', 'FEA Dermatología Médico Quirúrgica y Venerología',
+ 'FEA Endocrinología y Nutrición', 'FEA Farmacia Hospitalaria',
+ 'FEA Farmacología Clínica', 'FEA Hematología y Hemoterapia', 'FEA Inmunología',
+ 'FEA Laboratorio Clínico', 'FEA Medicina Física y Rehabilitación',
+ 'FEA Medicina Intensiva', 'FEA Medicina Interna', 'FEA Medicina Nuclear',
+ 'FEA Medicina Preventiva', 'FEA Microbiología y Parasitología', 'FEA Nefrología',
+ 'FEA Neumología', 'FEA Neurocirugía', 'FEA Neurofisiología Clínica', 'FEA Neurología',
+ 'FEA Obstetricia y Ginecología', 'FEA Oftalmología', 'FEA Oncología Médica',
+ 'FEA Oncología Radioterápica', 'FEA Otorrinolaringología', 'FEA Pediatría',
+ 'FEA Psicología Clínica', 'FEA Psiquiatría', 'FEA Radio Farmacia',
+ 'FEA Radiodiagnóstico', 'FEA Radiofísica Hospitalaria', 'FEA Reumatología',
+ 'FEA Urología', 'Medicina de recursos avanzados de cuidados paliativos',
+ 'Médico/a de Admisión y Documentación Clínica', 'Medico/a del Trabajo',
+ 'Médico/a Familia', 'Odonto-estomatólogo/a de Atención Primaria',
+ 'Pediatra de Atención Primaria', 'Epidemiólogo/a Atención Primaria',
+ 'Farmacéutico Atención Primaria',
+ 'Técnico/a Superior en Nutrición y Control de Alimentos', 'Veterinario/a',
+ 'Enfermero/a', 'Enfermero/a Especialista en Enfermería del Trabajo',
+ 'Enfermero/a Especialista en Enfermería de Salud Mental',
+ 'Enfermero/a Especialista en Enfermería Obstétrico-Ginecológica (Matrón/a)',
+ 'Enfermero/a Especialista en Enfermería familiar y comunitaria',
+ 'Enfermero/a Especialista en Enfermería Pediátrica', 'Fisioterapeuta', 'Logopeda',
+ 'Podólogo/a', 'Terapeuta Ocupacional', 'Ingeniero/a Superior',
+ 'Técnico/a Función Administrativa', 'Técnico/a Gestión Documental, Biblioteca y Archivo',
+ 'Téc. Salud Educación para la Salud y Participación Comunitaria',
+ 'Téc. Salud Sanidad Ambiental', 'Ingeniero/a Técnico/a',
+ 'Técnico/a Medio Función Administrativa', 'Técnico/a de Promoción en Donación de Sangre',
+ 'Técnico/a Superior en Prevención de Riesgos Laborales-Ergonomía y Psicosociología Aplicada',
+ 'Técnico/a Superior en Prevención de Riesgos Laborales-Higiene Industrial',
+ 'Técnico/a Superior en Prevención de Riesgos Laborales-Seguridad en el Trabajo',
+ 'Trabajador/a Social', 'Técnico/a Especialista en Anatomía Patológica',
+ 'Técnico/a Especialista Dietética y Nutrición',
+ 'Técnico/a Especialista en Documentación Sanitaria',
+ 'Técnico/a Especialista en Laboratorio', 'Técnico/a Especialista en Medicina Nuclear',
+ 'Técnico/a Especialista en Radiodiagnóstico', 'Técnico/a Especialista en Radioterapia',
+ 'Técnico/a en Cuidados Auxiliares de Enfermería', 'Técnico/a en Farmacia',
+ 'Administrativo/a', 'Técnico/a Especialista en Informática',
+ 'Técnico/a Superior en Alojamiento',
+ 'Técnico/a Especialista en Mantenimiento de Edificios e Instalaciones Industriales',
+ 'Técnico/a Especialista en Electromedicina',
+ 'Técnico/a Intermedio/a en Prevención de Riesgos Laborales',
+ 'Auxiliar Administrativo/a', 'Celador/a Conductor/a', 'Cocinero/a',
+ 'Personal de Oficio Costurero/a', 'Monitor', 'Personal de oficio Peluquero/a',
+ 'Telefonista', 'Técnico/a de Mantenimiento Acabados de Construcción',
+ 'Técnico/a de Mantenimiento de Madera y Mueble',
+ 'Técnico/a de Mantenimiento Obras de Albañilería', 'Celador/a', 'Limpiador/a',
+ 'Personal Lavandería - Planchado', 'Peón', 'Pinche',
+]
 
-def load_progress():
-    return json.loads(PROG.read_text(encoding="utf-8")) if PROG.exists() else {}
+# nombre de la lista oficial -> nombre con el que está hoy en Firestore
+ALIAS = {
+ 'Epidemiólogo/a Atención Primaria': 'Epidemiólogo/a de Atención Primaria',
+ 'Técnico/a en Cuidados Auxiliares de Enfermería': 'TCAE',
+ 'Técnico/a Especialista en Mantenimiento de Edificios e Instalaciones Industriales': 'TMEI',
+ 'Médico/a Familia': 'Médico/a de Familia',
+ 'Farmacéutico Atención Primaria': 'Farmacéutico/a de Atención Primaria',
+ 'Enfermero/a Especialista en Enfermería de Salud Mental': 'Enfermero/a Especialista en Salud Mental',
+ 'Enfermero/a Especialista en Enfermería Obstétrico-Ginecológica (Matrón/a)': 'Enfermero/a Especialista Obstétrico-Ginecológica (Matrón/a)',
+ 'Enfermero/a Especialista en Enfermería familiar y comunitaria': 'Enfermero/a Especialista Familiar y Comunitaria',
+ 'Enfermero/a Especialista en Enfermería Pediátrica': 'Enfermero/a Especialista Pediátrica',
+ 'Técnico/a Superior en Prevención de Riesgos Laborales-Ergonomía y Psicosociología Aplicada': 'Técnico/a Superior PRL - Ergonomía y Psicosociología Aplicada',
+ 'Técnico/a Superior en Prevención de Riesgos Laborales-Higiene Industrial': 'Técnico/a Superior PRL - Higiene Industrial',
+ 'Técnico/a Superior en Prevención de Riesgos Laborales-Seguridad en el Trabajo': 'Técnico/a Superior PRL - Seguridad en el Trabajo',
+ 'Técnico/a Intermedio/a en Prevención de Riesgos Laborales': 'Técnico/a Intermedio/a en PRL',
+}
 
+def norm(s):
+    s = unicodedata.normalize('NFKD', s or '')
+    s = ''.join(c for c in s if not unicodedata.combining(c)).lower()
+    return re.sub(r'[^a-z0-9]+', ' ', s).strip()
 
-def save_progress(p):
-    PROG.write_text(json.dumps(p, ensure_ascii=False, indent=2), encoding="utf-8")
+C = json.load(open('config.json', encoding='utf-8'))
+firebase_admin.initialize_app(credentials.Certificate(C['service_account']))
+col = firestore.client().collection(C['coleccion_grupos'])
 
+por_clave = {}
+for d in col.stream():
+    por_clave.setdefault(norm(d.to_dict().get('name')), []).append(d)
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--crear", action="store_true", help="Crea de verdad. Sin esto es simulacro.")
-    ap.add_argument("--max", type=int, default=3, help="Máximo de canales a crear en esta ejecución.")
-    ap.add_argument("--solo", default="", help="Solo grupos cuyo nombre contenga este texto.")
-    a = ap.parse_args()
+propagar, crear = [], []   # crear: (nombre_real, [docs existentes])
+for r in REALES:
+    lista = por_clave.get(norm(ALIAS.get(r, r)), [])
+    con = next((d for d in lista if d.to_dict().get('telegramChatId')), None)
+    if con:
+        for d in lista:
+            if not d.to_dict().get('telegramChatId'):
+                propagar.append((r, con.to_dict(), d))
+    else:
+        crear.append((r, lista))
 
-    firebase_admin.initialize_app(credentials.Certificate(CFG["service_account"]))
-    db = firestore.client()
-    col = CFG["coleccion_grupos"]
-    docs = list(db.collection(col).stream())
-    print(f"Grupos leídos en '{col}': {len(docs)}")
+print('A propagar (documentos):', len(propagar))
+for r, _, d in propagar:
+    print('  PROPAGAR', r, '->', d.id)
+print('Canales a crear:', len(crear))
+for r, lista in crear:
+    print('  CREAR', r, '| docs existentes:', len(lista) if lista else '0 (se creará documento nuevo)')
 
-    pend = []
-    for d in docs:
-        data = d.to_dict() or {}
-        name = (data.get("name") or "").strip()
-        if not name or str(data.get("telegramChatId", "")).strip():
-            continue
-        if a.solo and a.solo.lower() not in name.lower():
-            continue
-        pend.append((d.id, name))
-    print(f"Sin canal: {len(pend)}")
-    pend = pend[: a.max]
+usadas = {norm(ALIAS.get(r, r)) for r in REALES}
+obsoletos = sorted({d.to_dict().get('name') for k, l in por_clave.items() if k not in usadas for d in l})
+print('Nombres en Firestore que NO están en la lista oficial (no se tocan):', len(obsoletos))
+print('  ' + ' | '.join(str(x) for x in obsoletos))
 
-    if not a.crear:
-        print("\nSIMULACRO. Crearía estos canales:")
-        for gid, name in pend:
-            print(f"  - {name}")
-        print("\nNo se ha creado nada. Para crear de verdad añade --crear")
-        return
+if not APLICAR:
+    print('\nSIMULACION. Para ejecutar de verdad: python crear_canales.py --aplicar')
+    sys.exit(0)
 
-    from telethon.sync import TelegramClient
-    from telethon import utils
-    from telethon.tl.functions.channels import CreateChannelRequest, EditAdminRequest
-    from telethon.tl.functions.messages import ExportChatInviteRequest
-    from telethon.tl.types import ChatAdminRights
-    from telethon.errors import FloodWaitError
+for r, src, d in propagar:
+    d.reference.update({'telegramChatId': src['telegramChatId'],
+                        'inviteLink': src.get('inviteLink', '')})
+print('Propagación hecha.')
 
-    if not CFG["api_id"] or not CFG["api_hash"] or not CFG["bot_username"].strip("@"):
-        sys.exit("Rellena api_id, api_hash y bot_username en config.json")
+from telethon.sync import TelegramClient
+from telethon.errors import FloodWaitError
+from telethon.tl.functions.channels import CreateChannelRequest
+from telethon.tl.functions.messages import ExportChatInviteRequest
 
-    prog = load_progress()
-    with TelegramClient(str(BASE / "sesion"), CFG["api_id"], CFG["api_hash"]) as client:
-        bot = client.get_entity(CFG["bot_username"])
-        for n, (gid, name) in enumerate(pend):
+with TelegramClient('sesion', C['api_id'], C['api_hash']) as tg:
+    bot = tg.get_entity(C['bot_username'])
+    for r, lista in crear:
+        while True:
             try:
-                info = prog.get(gid)
-                created = False
-                if not info:
-                    res = client(CreateChannelRequest(
-                        title=name[:128], about="Canal de difusión CSIF",
-                        broadcast=True, megagroup=False))
-                    ch = res.chats[0]
-                    link = client(ExportChatInviteRequest(ch)).link
-                    info = {"chat_id": str(utils.get_peer_id(ch)), "link": link,
-                            "bot_ok": False, "name": name}
-                    prog[gid] = info
-                    save_progress(prog)
-                    created = True
-                    print(f"[creado] {name} -> {info['chat_id']}")
-                if not info["bot_ok"]:
-                    ch = client.get_entity(int(info["chat_id"]))
-                    rights = ChatAdminRights(post_messages=True, edit_messages=True,
-                                             delete_messages=True)
-                    client(EditAdminRequest(ch, bot, rights, rank="Bot"))
-                    info["bot_ok"] = True
-                    save_progress(prog)
-                    print(f"[bot admin] {name}")
-                db.collection(col).document(gid).update({
-                    "telegramChatId": info["chat_id"],
-                    "inviteLink": info["link"],
-                })
-                print(f"[guardado en la app] {name}")
-                if created and n < len(pend) - 1:
-                    time.sleep(random.randint(30, 60))
+                res = tg(CreateChannelRequest(title=r, about='', broadcast=True))
+                canal = res.chats[0]
+                tg.edit_admin(canal, bot, is_admin=True, post_messages=True,
+                              edit_messages=True, delete_messages=True)
+                enlace = tg(ExportChatInviteRequest(canal)).link
+                chat_id = '-100' + str(canal.id)
+                if lista:
+                    for d in lista:
+                        d.reference.update({'telegramChatId': chat_id, 'inviteLink': enlace})
+                else:
+                    col.add({'name': r, 'categories': [r], 'telegramChatId': chat_id,
+                             'inviteLink': enlace, 'centers': [], 'areas': [], 'links': []})
+                print('CREADO', r, chat_id, enlace)
+                time.sleep(45)
+                break
             except FloodWaitError as e:
-                print(f"\nTelegram pide esperar {e.seconds} s. Paro. Vuelve a ejecutar más tarde: retoma sin duplicar.")
-                break
-            except Exception as e:
-                print(f"[ERROR] {name}: {e}\nParo. Revisa y vuelve a ejecutar: retoma sin duplicar.")
-                break
+                print('FloodWait: espero', e.seconds, 's')
+                time.sleep(e.seconds + 5)
 
-
-main()
