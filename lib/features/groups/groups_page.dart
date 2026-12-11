@@ -244,7 +244,6 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
             ),
           ),
         ExpansionTile(
-          key: const PageStorageKey('todas-las-categorias'),
           initiallyExpanded: false,
           title: const Text(
             todasLasCategorias,
@@ -255,7 +254,6 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
         ),
         for (final entrada in porSeccion.entries)
           ExpansionTile(
-            key: PageStorageKey('seccion-${entrada.key}'),
             initiallyExpanded: false,
             title: Text(entrada.key),
             subtitle: Text(contador(entrada.value)),
@@ -265,4 +263,5 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
     );
   }
 }
+
 

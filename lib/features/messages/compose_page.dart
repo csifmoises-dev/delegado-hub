@@ -6,6 +6,7 @@ import '../channels/channel_sender.dart';
 import '../channels/telegram_sender.dart';
 import '../channels/whatsapp_share_sender.dart';
 import '../groups/group_model.dart';
+import '../groups/group_sections.dart';
 import '../groups/groups_repository.dart';
 import '../settings/bot_token_store.dart';
 import 'history_repository.dart';
@@ -199,24 +200,42 @@ class _ComposePageState extends State<ComposePage> {
                 'Enviar a:',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
-              for (final g in groups)
-                CheckboxListTile(
-                  dense: true,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: _selected.contains(g.id),
-                  title: Text(g.name),
-                  subtitle: g.telegramChatId.isEmpty
-                      ? const Text('Sin canal')
-                      : null,
-                  onChanged: g.telegramChatId.isEmpty
-                      ? null
-                      : (on) => setState(() {
-                          if (on == true) {
-                            _selected.add(g.id);
-                          } else {
-                            _selected.remove(g.id);
-                          }
-                        }),
+              for (final e in <MapEntry<String, List<Group>>>[
+                MapEntry(todasLasCategorias, groups),
+                ...groupBySection(groups).entries,
+              ])
+                ExpansionTile(
+                  key: ValueKey('sec-${e.key}'),
+                  initiallyExpanded: false,
+                  title: Text(
+                    e.key,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    '${e.value.length} grupos · '
+                    '${e.value.where((g) => _selected.contains(g.id)).length} seleccionados',
+                  ),
+                  children: [
+                    for (final g in e.value)
+                      CheckboxListTile(
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _selected.contains(g.id),
+                        title: Text(g.name),
+                        subtitle: g.telegramChatId.isEmpty
+                            ? const Text('Sin canal')
+                            : null,
+                        onChanged: g.telegramChatId.isEmpty
+                            ? null
+                            : (on) => setState(() {
+                                if (on == true) {
+                                  _selected.add(g.id);
+                                } else {
+                                  _selected.remove(g.id);
+                                }
+                              }),
+                      ),
+                  ],
                 ),
               const SizedBox(height: 16),
               Wrap(
@@ -246,3 +265,4 @@ class _ComposePageState extends State<ComposePage> {
     );
   }
 }
+
