@@ -1,4 +1,4 @@
-﻿// lib/features/inbox/inbox_item.dart
+// lib/features/inbox/inbox_item.dart
 
 class InboxItem {
   const InboxItem({
@@ -9,6 +9,7 @@ class InboxItem {
     required this.senderName,
     required this.text,
     required this.fileLabel,
+    this.fileId = '',
   });
 
   final int updateId;
@@ -18,6 +19,7 @@ class InboxItem {
   final String senderName;
   final String text;
   final String fileLabel;
+  final String fileId;
 
   /// Devuelve null si no es un mensaje privado.
   static InboxItem? fromUpdate(Map<String, dynamic> u) {
@@ -27,9 +29,18 @@ class InboxItem {
     final from = m['from'];
     if (chat is! Map || chat['type'] != 'private' || from is! Map) return null;
     var file = '';
+    var fileId = '';
     final doc = m['document'];
-    if (doc is Map) file = (doc['file_name'] as String?) ?? 'Archivo';
-    if (m['photo'] is List) file = 'Imagen';
+    if (doc is Map) {
+      file = (doc['file_name'] as String?) ?? 'Archivo';
+      fileId = (doc['file_id'] as String?) ?? '';
+    }
+    final ph = m['photo'];
+    if (ph is List && ph.isNotEmpty) {
+      file = 'Imagen';
+      final last = ph.last;
+      if (last is Map) fileId = (last['file_id'] as String?) ?? '';
+    }
     return InboxItem(
       updateId: (u['update_id'] as num).toInt(),
       chatId: (chat['id'] as num).toInt(),
@@ -38,6 +49,7 @@ class InboxItem {
       senderName: (from['first_name'] as String?) ?? '',
       text: ((m['caption'] ?? m['text']) as String?) ?? '',
       fileLabel: file,
+      fileId: fileId,
     );
   }
 }

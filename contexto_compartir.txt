@@ -1,0 +1,898 @@
+===== android\app\src\main\AndroidManifest.xml =====
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:label="delegado_hub"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="application/pdf"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="application/pdf"/>
+            </intent-filter>
+        </activity>
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+    </queries>
+</manifest>
+===== C:\Programacion\GrupoDifusion\delegado_hub\android\app\src\main\kotlin\es\csif\delegado_hub\MainActivity.kt =====
+package es.csif.delegado_hub
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.UUID
+
+class MainActivity : FlutterActivity() {
+    private class Share(val uri: Uri?, val text: String?)
+
+    private val channelName = "es.csif.delegado_hub/share"
+    private var channel: MethodChannel? = null
+    private val queue = mutableListOf<Share>()
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getShared" -> takeShared(result)
+                "clear" -> {
+                    sharedDir().deleteRecursively()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        collect(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (collect(intent)) channel?.invokeMethod("newShare", null)
+    }
+
+    private fun sharedDir() = File(cacheDir, "shared")
+
+    @Suppress("DEPRECATION")
+    private fun streamOf(i: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else i.getParcelableExtra(Intent.EXTRA_STREAM)
+
+    @Suppress("DEPRECATION")
+    private fun streamsOf(i: Intent): List<Uri>? =
+        if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else i.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+
+    private fun collect(i: Intent?): Boolean {
+        if (i == null) return false
+        val text = i.getStringExtra(Intent.EXTRA_TEXT)
+        val added = when (i.action) {
+            Intent.ACTION_SEND -> {
+                val uri = streamOf(i)
+                if (uri == null && text.isNullOrBlank()) {
+                    false
+                } else {
+                    queue.add(Share(uri, text))
+                    true
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = streamsOf(i) ?: emptyList()
+                uris.forEachIndexed { n, u -> queue.add(Share(u, if (n == 0) text else null)) }
+                uris.isNotEmpty()
+            }
+            else -> false
+        }
+        if (added) setIntent(Intent(Intent.ACTION_MAIN))
+        return added
+    }
+
+    private fun takeShared(result: MethodChannel.Result) {
+        val jobs = queue.toList()
+        queue.clear()
+        Thread {
+            val out = ArrayList<Map<String, Any?>>()
+            for (s in jobs) {
+                try {
+                    out.add(toMap(s))
+                } catch (e: Exception) {
+                    out.add(mapOf("error" to (e.message ?: "No se pudo leer el archivo")))
+                }
+            }
+            runOnUiThread { result.success(out) }
+        }.start()
+    }
+
+    private fun displayName(uri: Uri): String? =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
+    private fun toMap(s: Share): Map<String, Any?> {
+        val uri = s.uri ?: return mapOf("text" to s.text)
+        val name = displayName(uri) ?: "archivo"
+        val dir = sharedDir().apply { mkdirs() }
+        val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val file = File(dir, UUID.randomUUID().toString() + "_" + safe)
+        val input = contentResolver.openInputStream(uri) ?: throw Exception("No se pudo abrir $name")
+        input.use { src -> file.outputStream().use { dst -> src.copyTo(dst) } }
+        return mapOf(
+            "name" to name,
+            "mime" to (contentResolver.getType(uri) ?: ""),
+            "path" to file.absolutePath,
+            "size" to file.length(),
+            "text" to s.text
+        )
+    }
+}
+===== C:\Programacion\GrupoDifusion\delegado_hub\lib\features\inbox\pending_page.dart =====
+// lib/features/inbox/pending_page.dart
+import 'package:material_ui/material_ui.dart';
+
+import '../groups/group_model.dart';
+import '../groups/groups_repository.dart';
+import '../messages/history_repository.dart';
+import '../settings/bot_token_store.dart';
+import 'allowed_users_repository.dart';
+import 'inbox_item.dart';
+import 'group_proposer.dart';
+import 'pending_repository.dart';
+import 'telegram_forwarder.dart';
+import 'telegram_inbox.dart';
+
+/// Máximo de grupos propuestos automáticamente por mensaje.
+const _maxProposals = 8;
+
+String _left(DateTime created) {
+  final d = created
+      .add(const Duration(days: pendingDays))
+      .difference(DateTime.now())
+      .inDays;
+  return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
+}
+
+/// Minúsculas y sin tildes, para buscar en el desplegable.
+String _fold(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const to = 'aaaaeeeeiiiioooouuuun';
+  var r = s.toLowerCase();
+  for (var i = 0; i < from.length; i++) {
+    r = r.replaceAll(from[i], to[i]);
+  }
+  return r;
+}
+
+class PendingPage extends StatefulWidget {
+  const PendingPage({super.key, required this.isMaster, required this.author});
+
+  final bool isMaster;
+  final String author;
+
+  @override
+  State<PendingPage> createState() => _PendingPageState();
+}
+
+class _PendingPageState extends State<PendingPage> {
+  final _allowedRepo = AllowedUsersRepository();
+  final _repo = PendingRepository();
+  final _sel = <String, Set<String>>{};
+  final _shown = <String>{};
+  List<PendingEntry> _entries = [];
+  List<InboxItem> _blocked = [];
+  List<Group> _groups = [];
+  int _waiting = 0;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _toast(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      if (token.isEmpty) throw Exception('Falta el token del bot en Ajustes.');
+      final items = await TelegramInbox(token).fetch();
+      final allowed = await _allowedRepo.load();
+      final groups = await GroupsRepository().watchAll().first;
+      await _repo.purgeExpired();
+      var entries = await _repo.loadAll();
+      final ok = [
+        for (final i in items)
+          if (allowed.contains(i.senderId)) i,
+      ];
+      final blocked = [
+        for (final i in items)
+          if (!allowed.contains(i.senderId)) i,
+      ];
+      final report = await _repo.saveNew(ok, {for (final e in entries) e.id});
+      if (report.saved > 0) entries = await _repo.loadAll();
+      await _confirmHandled(token, items, report.handled);
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _blocked = blocked;
+        _groups = groups;
+        _waiting = report.skippedFull;
+        for (final e in entries) {
+          _sel.putIfAbsent(
+            e.id,
+            () => {
+              for (final g in proposeGroups(
+                '${e.item.text} ${e.ocrText}',
+                groups,
+              ).take(_maxProposals))
+                g.id,
+            },
+          );
+        }
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'No se pudieron leer los mensajes: $e';
+      });
+    }
+  }
+
+  /// Quita de la cola de Telegram lo ya guardado (solo el tramo seguido).
+  Future<void> _confirmHandled(
+    String token,
+    List<InboxItem> items,
+    Set<int> handled,
+  ) async {
+    final sorted = [...items]..sort((a, b) => a.updateId.compareTo(b.updateId));
+    int? upTo;
+    for (final x in sorted) {
+      if (!handled.contains(x.updateId)) break;
+      upTo = x.updateId;
+    }
+    if (upTo == null) return;
+    try {
+      await TelegramForwarder(token).confirm(upTo + 1);
+    } catch (_) {}
+  }
+
+  Future<void> _authorize(int id) async {
+    await _allowedRepo.add(id);
+    await _load();
+  }
+
+  Future<void> _discard(PendingEntry e) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.delete(e.id);
+      if (mounted) {
+        setState(() {
+          _entries = [
+            for (final x in _entries)
+              if (x.id != e.id) x,
+          ];
+          _sel.remove(e.id);
+        });
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Desplegable con buscador para elegir cualquier grupo.
+  Future<void> _pickGroups(PendingEntry e) async {
+    final current = _sel[e.id] ??= {};
+    final tmp = {...current};
+    var query = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setD) {
+          final q = _fold(query.trim());
+          final shown = [
+            for (final g in _groups)
+              if (q.isEmpty || _fold(g.name).contains(q)) g,
+          ];
+          return AlertDialog(
+            title: const Text('Elegir grupos'),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Buscar grupo',
+                    ),
+                    onChanged: (v) => setD(() => query = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('Ningún grupo coincide'))
+                        : ListView(
+                            children: [
+                              for (final g in shown)
+                                CheckboxListTile(
+                                  dense: true,
+                                  value: tmp.contains(g.id),
+                                  title: Text(g.name),
+                                  subtitle: g.telegramChatId.isEmpty
+                                      ? const Text('Sin canal de Telegram')
+                                      : null,
+                                  onChanged: (on) => setD(
+                                    () => on == true
+                                        ? tmp.add(g.id)
+                                        : tmp.remove(g.id),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text('Aceptar (${tmp.length})'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (accepted == true && mounted) {
+      setState(() {
+        current
+          ..clear()
+          ..addAll(tmp);
+      });
+    }
+  }
+
+  Future<void> _send(PendingEntry e) async {
+    final ids = _sel[e.id] ?? {};
+    final groups = _groups.where((g) => ids.contains(g.id)).toList();
+    if (groups.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Enviar a estos grupos?'),
+        content: Text(groups.map((g) => g.name).join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final fwd = TelegramForwarder(token);
+      final results = <String, bool>{};
+      for (final g in groups) {
+        if (g.telegramChatId.isEmpty) {
+          results[g.name] = false;
+          continue;
+        }
+        final r = await fwd.copy(
+          fromChatId: e.item.chatId,
+          messageId: e.item.messageId,
+          destination: g.telegramChatId,
+        );
+        results[g.name] = r.ok;
+      }
+      final label = e.item.text.isNotEmpty ? e.item.text : e.item.fileLabel;
+      await HistoryRepository().add(
+        text: label,
+        author: widget.author,
+        results: results,
+      );
+      final failed = results.entries
+          .where((x) => !x.value)
+          .map((x) => x.key)
+          .toList();
+      if (failed.isEmpty) {
+        await _repo.delete(e.id);
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id != e.id) x,
+            ];
+            _sel.remove(e.id);
+          });
+        }
+        _toast('Enviado a ${results.length} grupos');
+      } else {
+        _toast('Fallaron: ${failed.join(", ")}. Sigue en pendientes.');
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _blockedCard(InboxItem i) {
+    return Card(
+      child: ListTile(
+        title: Text('Remitente no autorizado: ${i.senderName}'),
+        subtitle: Text('ID ${i.senderId}'),
+        trailing: widget.isMaster
+            ? TextButton(
+                onPressed: () => _authorize(i.senderId),
+                child: const Text('Autorizar'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _card(PendingEntry e) {
+    final i = e.item;
+    final sel = _sel[e.id] ??= {};
+    final chosen = [
+      for (final g in _groups)
+        if (sel.contains(g.id)) g,
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _pickGroups(e),
+                  icon: const Icon(Icons.arrow_drop_down),
+                  label: const Text('Elegir grupo'),
+                ),
+              ],
+            ),
+            if (i.text.isNotEmpty) Text(i.text),
+            const SizedBox(height: 4),
+            Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            if (!_shown.contains(e.id))
+              Row(
+                children: [
+                  Text(
+                    sel.isEmpty
+                        ? 'Sin propuesta'
+                        : '${sel.length} grupos seleccionados',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _shown.add(e.id)),
+                    child: const Text('Mostrar grupos'),
+                  ),
+                ],
+              )
+            else if (chosen.isEmpty)
+              const Text(
+                'Sin propuesta. Usa "Elegir grupo" para escoger destino.',
+                style: TextStyle(fontSize: 12),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final g in chosen)
+                    InputChip(
+                      label: Text(
+                        g.telegramChatId.isEmpty
+                            ? '${g.name} (sin canal)'
+                            : g.name,
+                      ),
+                      onDeleted: _busy
+                          ? null
+                          : () => setState(() => sel.remove(g.id)),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: _busy || sel.isEmpty ? null : () => _send(e),
+                  child: Text('Enviar (${sel.length})'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy ? null : () => _discard(e),
+                  child: const Text('Descartar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = _entries.isEmpty && _blocked.isEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pendientes'),
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Text(_error!))
+          : empty
+          ? const Center(child: Text('No hay mensajes pendientes.'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  '${_entries.length} de $pendingMax pendientes · '
+                  'caducan a los $pendingDays días',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_waiting > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Lleno: $_waiting mensajes esperan en Telegram '
+                      '(se pierden a las 24 h). Envía o descarta alguno.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                for (final i in _blocked) _blockedCard(i),
+                for (final e in _entries) _card(e),
+              ],
+            ),
+    );
+  }
+}
+===== C:\Programacion\GrupoDifusion\delegado_hub\lib\features\inbox\pending_repository.dart =====
+// lib/features/inbox/pending_repository.dart
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'inbox_item.dart';
+
+const pendingMax = 50;
+const pendingDays = 7;
+
+String pendingId(InboxItem i) => '${i.chatId}_${i.messageId}';
+
+class PendingEntry {
+  const PendingEntry({
+    required this.id,
+    required this.item,
+    required this.createdAt,
+    this.ocrText = '',
+  });
+
+  final String id;
+  final InboxItem item;
+  final DateTime createdAt;
+
+  /// Texto leído del cartel (solo para proponer grupos; no se envía).
+  final String ocrText;
+}
+
+class SaveReport {
+  const SaveReport({
+    required this.saved,
+    required this.skippedFull,
+    required this.handled,
+  });
+
+  final int saved;
+  final int skippedFull;
+
+  /// updateId de los mensajes ya guardados (nuevos o repetidos).
+  final Set<int> handled;
+}
+
+/// Pendientes guardados en Firestore: solo referencia y texto, sin archivos.
+class PendingRepository {
+  final _col = FirebaseFirestore.instance.collection('pending');
+
+  Future<void> purgeExpired() async {
+    final old = await _col
+        .where('expiresAt', isLessThan: Timestamp.now())
+        .get();
+    if (old.docs.isEmpty) return;
+    final batch = FirebaseFirestore.instance.batch();
+    for (final d in old.docs) {
+      batch.delete(d.reference);
+    }
+    await batch.commit();
+  }
+
+  Future<int> count() async => (await _col.count().get()).count ?? 0;
+
+  Future<List<PendingEntry>> loadAll() async {
+    final s = await _col.get();
+    final list = <PendingEntry>[];
+    for (final d in s.docs) {
+      final m = d.data();
+      final ts = m['createdAt'];
+      list.add(
+        PendingEntry(
+          id: d.id,
+          createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+          ocrText: (m['ocrText'] as String?) ?? '',
+          item: InboxItem(
+            updateId: 0,
+            chatId: (m['chatId'] as num).toInt(),
+            messageId: (m['messageId'] as num).toInt(),
+            senderId: (m['senderId'] as num?)?.toInt() ?? 0,
+            senderName: (m['senderName'] as String?) ?? '',
+            text: (m['text'] as String?) ?? '',
+            fileLabel: (m['fileLabel'] as String?) ?? '',
+          ),
+        ),
+      );
+    }
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  Future<void> _put({
+    required int chatId,
+    required int messageId,
+    required int senderId,
+    required String senderName,
+    required String text,
+    required String fileLabel,
+    String ocrText = '',
+  }) {
+    final now = DateTime.now();
+    return _col.doc('${chatId}_$messageId').set({
+      'chatId': chatId,
+      'messageId': messageId,
+      'senderId': senderId,
+      'senderName': senderName,
+      'text': text,
+      'fileLabel': fileLabel,
+      'ocrText': ocrText,
+      'createdAt': Timestamp.fromDate(now),
+      'expiresAt': Timestamp.fromDate(
+        now.add(const Duration(days: pendingDays)),
+      ),
+    });
+  }
+
+  /// Guarda un mensaje ya subido al canal Almacén (compartido desde el móvil).
+  Future<void> addStored({
+    required int chatId,
+    required int messageId,
+    required String text,
+    required String fileLabel,
+    required String author,
+    String ocrText = '',
+  }) => _put(
+    chatId: chatId,
+    messageId: messageId,
+    senderId: 0,
+    senderName: author,
+    text: text,
+    fileLabel: fileLabel,
+    ocrText: ocrText,
+  );
+
+  Future<SaveReport> saveNew(
+    List<InboxItem> items,
+    Set<String> existingIds,
+  ) async {
+    final known = {...existingIds};
+    final handled = <int>{};
+    var saved = 0;
+    var full = 0;
+    for (final i in items) {
+      final id = pendingId(i);
+      if (known.contains(id)) {
+        handled.add(i.updateId);
+        continue;
+      }
+      if (known.length >= pendingMax) {
+        full++;
+        continue;
+      }
+      await _put(
+        chatId: i.chatId,
+        messageId: i.messageId,
+        senderId: i.senderId,
+        senderName: i.senderName,
+        text: i.text,
+        fileLabel: i.fileLabel,
+      );
+      known.add(id);
+      handled.add(i.updateId);
+      saved++;
+    }
+    return SaveReport(saved: saved, skippedFull: full, handled: handled);
+  }
+
+  Future<void> delete(String id) => _col.doc(id).delete();
+}
+===== C:\Programacion\GrupoDifusion\delegado_hub\lib\features\inbox\telegram_forwarder.dart =====
+// lib/features/inbox/telegram_forwarder.dart
+import 'package:dio/dio.dart';
+import '../channels/channel_sender.dart';
+
+/// Copia un mensaje del chat con el bot a un canal, sin descargar archivos.
+class TelegramForwarder {
+  TelegramForwarder(this._token, {Dio? dio}) : _dio = dio ?? Dio();
+
+  final String _token;
+  final Dio _dio;
+
+  Future<SendResult> copy({
+    required int fromChatId,
+    required int messageId,
+    required String destination,
+  }) async {
+    try {
+      await _dio.post('https://api.telegram.org/bot$_token/copyMessage', data: {
+        'chat_id': destination.trim(),
+        'from_chat_id': fromChatId,
+        'message_id': messageId,
+      });
+      return const SendResult.ok();
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      final desc = body is Map ? body['description'] : null;
+      return SendResult.fail(desc is String ? 'Telegram: $desc' : 'Sin conexión.');
+    } catch (_) {
+      return const SendResult.fail('Error inesperado al enviar.');
+    }
+  }
+
+  /// Marca como leídos en Telegram todos los updates anteriores a [offset].
+  Future<void> confirm(int offset) async {
+    await _dio.get('https://api.telegram.org/bot$_token/getUpdates',
+        queryParameters: {'offset': offset, 'timeout': 0});
+  }
+}
+
+===== C:\Programacion\GrupoDifusion\delegado_hub\lib\features\inbox\telegram_inbox.dart =====
+// lib/features/inbox/telegram_inbox.dart
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import 'inbox_item.dart';
+
+class TelegramInbox {
+  TelegramInbox(this._token, {Dio? dio}) : _dio = dio ?? Dio();
+
+  final String _token;
+  final Dio _dio;
+
+  /// Lee mensajes pendientes sin borrarlos (Telegram los guarda ~24 h).
+  /// Incluye mensajes de canal (channel_post), tratados como message.
+  Future<List<InboxItem>> fetch() async {
+    final r = await _dio.get(
+      'https://api.telegram.org/bot$_token/getUpdates',
+      queryParameters: {
+        'timeout': 0,
+        'allowed_updates': jsonEncode(['message', 'channel_post']),
+      },
+    );
+    final list = (r.data is Map ? r.data['result'] : null) as List? ?? [];
+    final items = <InboxItem>[];
+    for (final u in list) {
+      if (u is! Map<String, dynamic>) continue;
+      final update = (u['message'] == null && u['channel_post'] != null)
+          ? {...u, 'message': u['channel_post']}
+          : u;
+      final item = InboxItem.fromUpdate(update);
+      if (item != null) items.add(item);
+    }
+    return items;
+  }
+}
+
+===== C:\Programacion\GrupoDifusion\delegado_hub\lib\features\settings\bot_token_store.dart =====
+// lib/features/settings/bot_token_store.dart
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+class BotTokenStore {
+  static const _key = 'telegram_bot_token';
+  static const _chatKey = 'telegram_test_chat';
+  final _storage = const FlutterSecureStorage();
+
+  Future<String> read() async => (await _storage.read(key: _key)) ?? '';
+
+  /// Un token vacío nunca se guarda, para no machacar el bueno.
+  Future<bool> save(String token) async {
+    final t = token.trim();
+    if (t.isEmpty) return false;
+    await _storage.write(key: _key, value: t);
+    return true;
+  }
+
+  Future<String> readChat() async => (await _storage.read(key: _chatKey)) ?? '';
+
+  Future<void> saveChat(String chat) =>
+      _storage.write(key: _chatKey, value: chat.trim());
+}
+
+===== BUSQUEDA =====

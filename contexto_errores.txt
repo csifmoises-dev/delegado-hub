@@ -1,0 +1,860 @@
+===== lib\features\census\census_desaf.dart =====
+// lib/features/census/census_desaf.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_person.dart';
+import 'census_proxy.dart';
+import 'census_reader.dart';
+import 'census_search.dart';
+import 'census_source.dart';
+
+/// Personas de la pestaña DESAFILIADOS del censo AGS Sur (solo lectura).
+final desafiliadosProvider = FutureProvider<List<CensusPerson>>((ref) async {
+  final rows = await fetchDesafRowsProxy(censusSources.first.sheetId);
+  if (rows.isEmpty) return [];
+  final h = rows.indexWhere((r) => r.any((c) => foldText('$c') == 'dni'));
+  if (h < 0) return [];
+  return censusFromRows(rows);
+});
+===== lib\features\census\census_desaf_page.dart =====
+// lib/features/census/census_desaf_page.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'census_desaf.dart';
+import 'census_desaf_detail_page.dart';
+import 'census_filters.dart';
+import 'census_tile.dart';
+
+class CensusDesafPage extends ConsumerStatefulWidget {
+  const CensusDesafPage({super.key});
+
+  @override
+  ConsumerState<CensusDesafPage> createState() => _CensusDesafPageState();
+}
+
+class _CensusDesafPageState extends ConsumerState<CensusDesafPage> {
+  final _ctrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final async = ref.watch(desafiliadosProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Desafiliados'),
+        actions: [
+          IconButton(
+            tooltip: 'Recargar',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => ref.invalidate(desafiliadosProvider),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: async.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: Text(
+                  'No se pudo cargar: $e',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: cs.error),
+                ),
+              ),
+              data: (people) {
+                final results = applyFilters(people, _query, {});
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _ctrl,
+                      onChanged: (v) => setState(() => _query = v),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar por nombre, apellidos o DNI',
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () {
+                                  _ctrl.clear();
+                                  setState(() => _query = '');
+                                },
+                              ),
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(30),
+                          borderSide: BorderSide(color: cs.primary),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _query.isEmpty
+                          ? '${people.length} desafiliados'
+                          : '${results.length} de ${people.length} desafiliados',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: results.isEmpty
+                          ? const Center(child: Text('Sin resultados'))
+                          : ListView.builder(
+                              itemCount: results.length,
+                              itemBuilder: (_, i) => CensusTile(
+                                person: results[i],
+                                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CensusDesafDetailPage(person: results[i]))),
+                              ),
+                            ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+===== lib\features\census\census_desaf_detail_page.dart =====
+// lib/features/census/census_desaf_detail_page.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'census_desaf.dart';
+import 'census_form_widgets.dart';
+import 'census_lists.dart';
+import 'census_options.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_source.dart';
+
+class CensusDesafDetailPage extends ConsumerStatefulWidget {
+  const CensusDesafDetailPage({super.key, required this.person});
+
+  final CensusPerson person;
+
+  @override
+  ConsumerState<CensusDesafDetailPage> createState() =>
+      _CensusDesafDetailPageState();
+}
+
+class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
+  late String _center = widget.person.get(CensusKeys.center);
+  Map<String, List<String>> _saved = {};
+  bool _busy = false;
+  String? _error;
+
+  CensusSource get _ags => censusSources.first;
+  CensusSource get _gen => censusSources.last;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(censusProviderFor(_ags).notifier).autoLoad(),
+    );
+    loadSavedLists(_ags.sheetId).then((m) {
+      if (mounted) setState(() => _saved = m);
+    });
+  }
+
+  List<String> _centerOptions() {
+    final people = ref.read(censusProviderFor(_ags)).people;
+    return mergeOptions(
+      optionsFor(people, CensusKeys.center),
+      _saved[CensusKeys.center] ?? const [],
+    );
+  }
+
+  Future<void> _recover() async {
+    final centro = _center.trim();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Recuperar'),
+        content: Text(
+          '¿Recuperar a ${widget.person.name}?\n\n'
+          'Centro: ${centro.isEmpty ? '(el que tenía)' : centro}\n'
+          'Vuelve siempre al censo provincial. Si el centro es del área, '
+          'también al AGS Sur.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Recuperar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(_ags).notifier);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.recuperarPersona(widget.person, centro);
+      ref.read(censusProviderFor(_gen).notifier).loadFromGoogle();
+      ref.invalidate(desafiliadosProvider);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Resultado'),
+          content: SingleChildScrollView(
+            child: Text(
+              avisos.isEmpty ? 'Recuperado.' : avisos.join('\n\n'),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Aceptar'),
+            ),
+          ],
+        ),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'No se pudo recuperar: $e';
+      });
+    }
+  }
+
+  Widget _row(String label, String value) {
+    if (value.trim().isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Text('$label: $value'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final p = widget.person;
+    return Scaffold(
+      appBar: AppBar(title: Text(p.name)),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              CensusSection(
+                title: 'Desafiliado (solo lectura)',
+                children: [
+                  _row('DNI', p.dni),
+                  _row('Teléfono', p.phone),
+                  _row('Correo', p.email),
+                  _row('Categoría', p.get(CensusKeys.category)),
+                  _row('Secundarias', p.get(CensusKeys.categoryExtra)),
+                  _row('Vinculación', p.get(CensusKeys.link)),
+                  _row('Servicio', p.get(CensusKeys.service)),
+                  _row('Fecha de baja', p.get(CensusKeys.bajaDate)),
+                  _row('Motivo', p.get(CensusKeys.bajaReason)),
+                ],
+              ),
+              CensusSection(
+                title: 'Al recuperar',
+                children: [
+                  CensusOptionField(
+                    label: 'Centro de trabajo',
+                    value: _center,
+                    options: _centerOptions(),
+                    allowNew: true,
+                    onChanged: (v) => setState(() => _center = v),
+                  ),
+                  const Text(
+                    'Si el centro es del área vuelve al AGS Sur y al '
+                    'provincial; si no, solo al provincial.',
+                  ),
+                ],
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!, style: TextStyle(color: cs.error)),
+                ),
+              FilledButton.icon(
+                onPressed: _busy ? null : _recover,
+                icon: _busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.restore),
+                label: const Text('Recuperar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+===== lib\features\census\census_hub_page.dart =====
+// lib/features/census/census_hub_page.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'census_desaf.dart';
+import 'census_desaf_page.dart';
+import 'census_filters.dart';
+import 'census_form_page.dart';
+import 'census_page.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_source.dart';
+import 'census_tile.dart';
+
+const _minChars = 3;
+const _maxPerPart = 25;
+
+class CensusHubPage extends ConsumerStatefulWidget {
+  const CensusHubPage({super.key});
+
+  @override
+  ConsumerState<CensusHubPage> createState() => _CensusHubPageState();
+}
+
+class _CensusHubPageState extends ConsumerState<CensusHubPage> {
+  final _ctrl = TextEditingController();
+  String _query = '';
+  bool _started = false;
+
+  CensusSource get _ags => censusSources.first;
+  CensusSource get _gen => censusSources.last;
+
+  bool get _searching => _query.trim().length >= _minChars;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String v) {
+    final first = !_started && v.trim().length >= _minChars;
+    setState(() {
+      _query = v;
+      if (first) _started = true;
+    });
+    if (first) {
+      for (final s in censusSources) {
+        Future.microtask(
+          () => ref.read(censusProviderFor(s).notifier).autoLoad(),
+        );
+      }
+    }
+  }
+
+  void _open(CensusPerson p, CensusSource s) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CensusFormPage(person: p, source: s),
+      ),
+    );
+  }
+
+  List<Widget> _section(
+    BuildContext context,
+    String title,
+    List<CensusPerson> all,
+    void Function(CensusPerson) onTap,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final found = applyFilters(all, _query, {});
+    if (found.isEmpty) return [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 6, left: 4),
+        child: Text(
+          found.length > _maxPerPart
+              ? '$title · ${found.length} (se muestran $_maxPerPart)'
+              : '$title · ${found.length}',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: cs.primary,
+          ),
+        ),
+      ),
+      for (final p in found.take(_maxPerPart))
+        CensusTile(person: p, onTap: () => onTap(p)),
+    ];
+  }
+
+  Widget _results(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sa = ref.watch(censusProviderFor(_ags));
+    final sg = ref.watch(censusProviderFor(_gen));
+    final sd = ref.watch(desafiliadosProvider);
+    final loading = sa.loading || sg.loading || sd.isLoading;
+    final desaf = sd.value ?? const <CensusPerson>[];
+
+    final children = <Widget>[
+      ..._section(context, 'AGS Sur', sa.people, (p) => _open(p, _ags)),
+      ..._section(context, 'Provincial', sg.people, (p) => _open(p, _gen)),
+      ..._section(
+        context,
+        'Desafiliados',
+        desaf,
+        (_) => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+      ),
+    ];
+    final errors = [
+      if (sa.error != null) 'AGS Sur: ${sa.error}',
+      if (sg.error != null) 'Provincial: ${sg.error}',
+      if (sd.hasError) 'Desafiliados: ${sd.error}',
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        if (loading)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        for (final e in errors)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(e, style: TextStyle(color: cs.error)),
+          ),
+        ...children,
+        if (!loading && children.isEmpty && errors.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('Sin resultados')),
+          ),
+      ],
+    );
+  }
+
+  Widget _buttons(BuildContext context) {
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.only(top: 12),
+      children: [
+        for (final s in censusSources) ...[
+          _HubButton(
+            title: s.title,
+            subtitle: s.subtitle,
+            icon: s.icon,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => CensusPage(source: s)),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        _HubButton(
+          title: 'DESAFILIADOS',
+          subtitle: 'Personas que se han desafiliado (solo lectura)',
+          icon: Icons.person_off,
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Censo')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _ctrl,
+                  onChanged: _onChanged,
+                  decoration: InputDecoration(
+                    hintText: 'Buscar en las tres listas (nombre o DNI)',
+                    prefixIcon: const Icon(Icons.search),
+                    isDense: true,
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _ctrl.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(30),
+                      borderSide: BorderSide(color: cs.primary),
+                    ),
+                  ),
+                ),
+                if (_query.isNotEmpty && !_searching)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 8),
+                    child: Text(
+                      'Escribe al menos $_minChars letras',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                Expanded(
+                  child: _searching ? _results(context) : _buttons(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HubButton extends StatelessWidget {
+  const _HubButton({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.25)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: cs.primary,
+                foregroundColor: cs.onPrimary,
+                child: Icon(icon, size: 28),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: text.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(subtitle, style: text.bodySmall),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: cs.primary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+===== lib\features\census\census_proxy.dart =====
+// lib/features/census/census_proxy.dart
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
+
+const _url =
+    'https://script.google.com/macros/s/AKfycbxe6YelenU5E24Vs5Ddj8u-hT3Xtd9sBiiIC3WIVlGwrCTIMc4Pdco3Hzdvs_3pLyJOKQ/exec';
+
+const _limit = Duration(seconds: 60);
+
+Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
+  try {
+    return await _once(body);
+  } on StateError {
+    rethrow;
+  } catch (_) {
+    try {
+      return await _once(body);
+    } on StateError {
+      rethrow;
+    } catch (e) {
+      throw StateError('Sin conexión con el censo (v6, ${e.runtimeType}).');
+    }
+  }
+}
+
+Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
+  final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+  if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
+  // Sin cabeceras propias: así la petición es "simple" y el navegador
+  // no pide comprobación CORS previa.
+  var r = await http
+      .post(Uri.parse(_url), body: jsonEncode({...body, 'idToken': token}))
+      .timeout(
+        _limit,
+        onTimeout: () =>
+            throw StateError('El censo tarda demasiado en responder (v6).'),
+      );
+  // En Windows/Android la redirección de Apps Script (302) no se sigue sola
+  // tras un POST: se lee la respuesta con GET en la dirección indicada.
+  var saltos = 0;
+  while ({301, 302, 303, 307, 308}.contains(r.statusCode) && saltos < 5) {
+    final loc = r.headers['location'];
+    if (loc == null || loc.isEmpty) break;
+    r = await http.get(Uri.parse(loc)).timeout(
+      _limit,
+      onTimeout: () =>
+          throw StateError('El censo tarda demasiado en responder (v6).'),
+    );
+    saltos++;
+  }
+  final raw = utf8.decode(r.bodyBytes);
+  if (!raw.trimLeft().startsWith('{')) {
+    throw StateError(
+      'El script no devolvió datos (v6, código ${r.statusCode}). '
+      'Revisa que la implementación tenga acceso para "Cualquier usuario".',
+    );
+  }
+  final json = jsonDecode(raw) as Map<String, dynamic>;
+  if (json['ok'] != true) throw StateError('${json['error']}');
+  return json;
+}
+
+Future<List<List<Object?>>> fetchRowsProxy(String sheetId) async {
+  final json = await _call({'action': 'read', 'sheetId': sheetId});
+  final values = (json['values'] as List?) ?? [];
+  return [for (final r in values) List<Object?>.from(r as List)];
+}
+
+/// Guarda las celdas y devuelve los avisos de contactos (duplicados, bajas...).
+Future<List<String>> writeCellsProxy(
+  String sheetId,
+  Map<String, String> cells,
+) async {
+  final json = await _call({
+    'action': 'write',
+    'sheetId': sheetId,
+    'changes': [
+      for (final e in cells.entries) {'range': e.key, 'value': e.value},
+    ],
+  });
+  return _avisos(json);
+}
+
+/// Listas cerradas (categoría, vinculación, centro) del censo AGS Sur.
+Future<Map<String, List<String>>> fetchListsProxy(String sheetId) async {
+  final json = await _call({'action': 'lists', 'sheetId': sheetId});
+  return _listas(json);
+}
+
+/// Valores añadidos a mano (pestaña LISTAS del censo AGS Sur).
+Future<Map<String, List<String>>> fetchSavedListsProxy(String sheetId) async {
+  final json = await _call({'action': 'savedLists', 'sheetId': sheetId});
+  return _listas(json);
+}
+
+/// Guarda un valor nuevo en la pestaña LISTAS.
+Future<void> addValueProxy(String sheetId, String field, String value) async {
+  await _call({
+    'action': 'addValue',
+    'sheetId': sheetId,
+    'field': field,
+    'value': value,
+  });
+}
+
+/// Crea una persona nueva en AGS Sur y devuelve los avisos.
+Future<List<String>> addPersonProxy(
+  String sheetId,
+  Map<String, String> fields,
+) async {
+  final json = await _call({
+    'action': 'add',
+    'sheetId': sheetId,
+    'fields': fields,
+  });
+  return _avisos(json);
+}
+
+Map<String, List<String>> _listas(Map<String, dynamic> json) {
+  final raw = (json['listas'] as Map?) ?? {};
+  return {
+    for (final e in raw.entries)
+      '${e.key}': [for (final x in e.value as List) '$x'],
+  };
+}
+
+/// Da de baja a una persona (FIN_CONTRATO, FUERA_AGS o DESAFILIADO).
+Future<List<String>> bajaPersonaProxy(
+  String sheetId,
+  String phone,
+  String name,
+  String tipo,
+  String centro,
+) async {
+  final json = await _call({
+    'action': 'baja',
+    'sheetId': sheetId,
+    'tel': phone,
+    'name': name,
+    'tipo': tipo,
+    'centro': centro,
+  });
+  return _avisos(json);
+}
+
+/// Lee la pestaña DESAFILIADOS del censo AGS Sur.
+Future<List<List<Object?>>> fetchDesafRowsProxy(String sheetId) async {
+  final json = await _call({'action': 'readDesaf', 'sheetId': sheetId});
+  final values = (json['values'] as List?) ?? [];
+  return [for (final r in values) List<Object?>.from(r as List)];
+}
+
+/// Recupera a un desafiliado. El centro vacío conserva el que tenía.
+Future<List<String>> recuperarPersonaProxy(
+  String sheetId,
+  String phone,
+  String name,
+  String centro,
+) async {
+  final json = await _call({
+    'action': 'recuperar',
+    'sheetId': sheetId,
+    'tel': phone,
+    'name': name,
+    'centro': centro,
+  });
+  return _avisos(json);
+}
+
+List<String> _avisos(Map<String, dynamic> json) {
+  final avisos = (json['avisos'] as List?) ?? [];
+  return [for (final a in avisos) '$a'];
+}
+/// Elimina a una persona del censo AGS Sur (y de contactos y agenda).
+Future<List<String>> deletePersonProxy(
+  String sheetId,
+  int row,
+  String phone,
+  String name,
+) async {
+  final json = await _call({
+    'action': 'delete',
+    'sheetId': sheetId,
+    'row': row,
+    'tel': phone,
+    'name': name,
+  });
+  return _avisos(json);
+}
+===== pubspec.yaml =====
+name: delegado_hub
+description: "App de difusión de mensajes CSIF AGS Sur de Sevilla."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.5
+  dio: ^5.11.1
+  firebase_core: ^5.2.0
+  firebase_auth: ^7.1.0
+  cloud_firestore: ^7.2.0
+  file_picker: ^13.4.1
+  flutter_secure_storage: ^10.3.4
+  url_launcher: ^6.3.3
+  googleapis: ^19.0.0
+  googleapis_auth: ^2.4.0
+  spreadsheet_decoder: ^2.3.0
+  http: ^1.6.0
+  google_sign_in: ^7.2.0
+  android_intent_plus: ^6.1.0
+  font_awesome_flutter: ^11.0.0
+  pdf: ^3.12.0
+  printing: ^5.14.3
+  google_mlkit_text_recognition: ^1.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  image_path: "assets/icon/icon.png"
+  android: true
+  ios: false
+  windows:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    icon_size: 256
+  web:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    background_color: "#FFFFFF"
+    theme_color: "#FFFFFF"
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo/
+===== BUSQUEDA COMPARTIR =====
+C:\Programacion\GrupoDifusion\delegado_hub\android\app\src\main\AndroidManifest.xml:24: <action android:name="android.intent.action.SEND"/>
+C:\Programacion\GrupoDifusion\delegado_hub\android\app\src\main\AndroidManifest.xml:31: <action android:name="android.intent.action.SEND_MULTIPLE"/>

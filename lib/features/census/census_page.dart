@@ -23,8 +23,9 @@ class CensusPage extends ConsumerStatefulWidget {
   ConsumerState<CensusPage> createState() => _CensusPageState();
 }
 
-class _CensusPageState extends ConsumerState<CensusPage> {
+class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProviderStateMixin {
   final _ctrl = TextEditingController();
+  late final TabController _tabs = TabController(length: 2, vsync: this);
   String _query = '';
   CensusFilters _filters = {};
   String _sort = CensusKeys.name;
@@ -34,6 +35,9 @@ class _CensusPageState extends ConsumerState<CensusPage> {
   @override
   void initState() {
     super.initState();
+    _tabs.addListener(() {
+      if (!_tabs.indexIsChanging) setState(() {});
+    });
     Future.microtask(
       () => ref.read(censusProviderFor(widget.source).notifier).autoLoad(),
     );
@@ -42,6 +46,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
   @override
   void dispose() {
     _ctrl.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -63,12 +68,24 @@ class _CensusPageState extends ConsumerState<CensusPage> {
     final s = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
     final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
-    final results = sortPeople(applyFilters(s.people, _query, _filters), _sort);
+    final scope = [
+      for (final p in s.people)
+        if (p.isActive == (_tabs.index == 0)) p,
+    ];
+    final results = sortPeople(applyFilters(scope, _query, _filters), _sort);
     final loaded = s.people.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.source.title),
+        bottom: TabBar(
+          controller: _tabs,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          indicatorColor: Colors.white,
+          labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+          tabs: const [Tab(text: 'Activos'), Tab(text: 'De baja')],
+        ),
         actions: [
           IconButton(
             tooltip: filtering
@@ -136,8 +153,8 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                           Expanded(
                             child: Text(
                               filtering
-                                  ? '${results.length} de ${s.people.length} afiliados'
-                                  : '${s.people.length} afiliados',
+                                  ? '${results.length} de ${scope.length} afiliados'
+                                  : '${scope.length} afiliados',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),

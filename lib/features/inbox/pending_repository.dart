@@ -75,6 +75,7 @@ class PendingRepository {
             senderName: (m['senderName'] as String?) ?? '',
             text: (m['text'] as String?) ?? '',
             fileLabel: (m['fileLabel'] as String?) ?? '',
+            fileId: (m['fileId'] as String?) ?? '',
           ),
         ),
       );
@@ -84,6 +85,7 @@ class PendingRepository {
   }
 
   Future<void> _put({
+    String fileId = '',
     required int chatId,
     required int messageId,
     required int senderId,
@@ -100,6 +102,7 @@ class PendingRepository {
       'senderName': senderName,
       'text': text,
       'fileLabel': fileLabel,
+      'fileId': fileId,
       'ocrText': ocrText,
       'createdAt': Timestamp.fromDate(now),
       'expiresAt': Timestamp.fromDate(
@@ -110,6 +113,7 @@ class PendingRepository {
 
   /// Guarda un mensaje ya subido al canal Almacén (compartido desde el móvil).
   Future<void> addStored({
+    String fileId = '',
     required int chatId,
     required int messageId,
     required String text,
@@ -123,6 +127,7 @@ class PendingRepository {
     senderName: author,
     text: text,
     fileLabel: fileLabel,
+    fileId: fileId,
     ocrText: ocrText,
   );
 
@@ -151,6 +156,7 @@ class PendingRepository {
         senderName: i.senderName,
         text: i.text,
         fileLabel: i.fileLabel,
+        fileId: i.fileId,
       );
       known.add(id);
       handled.add(i.updateId);

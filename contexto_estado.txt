@@ -1,0 +1,897 @@
+
+===== lib\features\groups\groups_page.dart =====
+// lib/features/groups/groups_page.dart
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../census/census_person.dart';
+import '../census/census_providers.dart';
+import '../census/census_source.dart';
+import 'auto_groups.dart';
+import 'group_form_page.dart';
+import 'group_members.dart';
+import 'group_model.dart';
+import 'group_sections.dart';
+
+import 'package:flutter/services.dart';
+
+import 'category_audit.dart';
+import 'group_duplicates_report.dart';
+import 'groups_pdf.dart';
+import 'groups_repository.dart';
+import 'link_channels_page.dart';
+import 'ungrouped_tab.dart';
+
+String _summary(Group g) {
+  if (g.legacy) return 'Formato antiguo: Ã¡brelo y vuelve a guardarlo';
+  if (g.coversAll) return 'Todos los afiliados activos';
+  final parts = <String>[];
+  if (g.areas.isNotEmpty) parts.add('Ãmbito: ${g.areas.join(" / ")}');
+  if (g.centers.isNotEmpty) parts.add('Centros: ${g.centers.join(" / ")}');
+  if (g.links.isNotEmpty) parts.add('VinculaciÃ³n: ${g.links.join(" / ")}');
+  if (g.categories.isNotEmpty) {
+    parts.add('CategorÃ­as: ${g.categories.join(" / ")}');
+  }
+  return parts.join('  Â·  ');
+}
+
+class GroupsPage extends ConsumerStatefulWidget {
+  const GroupsPage({super.key});
+
+  @override
+  ConsumerState<GroupsPage> createState() => _GroupsPageState();
+}
+
+class _GroupsPageState extends ConsumerState<GroupsPage> {
+  final _repo = GroupsRepository();
+  bool _autoDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final provider = censusProviderFor(censusSources.first);
+    Future.microtask(() => ref.read(provider.notifier).autoLoad());
+    ref.listenManual(provider, (_, next) {
+      if (next.people.isNotEmpty) _autoCreate();
+    }, fireImmediately: true);
+  }
+
+  void _toast(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  /// Crea los grupos que falten (solo puede el Master; el resto no hace nada).
+  Future<void> _autoCreate() async {
+    if (_autoDone) return;
+    _autoDone = true;
+    try {
+      final people = ref.read(censusProviderFor(censusSources.first)).people;
+      final existing = await _repo.watchAll().first;
+      final missing = missingGroups(people, existing);
+      if (missing.isEmpty) return;
+      await _repo.saveMany(missing);
+      _toast('Creados ${missing.length} grupos nuevos');
+    } catch (_) {}
+  }
+
+  void _open([Group? g]) {
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => GroupFormPage(group: g)));
+  }
+
+  Future<void> _audit(List<CensusPerson> people) async {
+    if (people.isEmpty) {
+      _toast('Censo no cargado todavÃ­a.');
+      return;
+    }
+    final groups = await _repo.watchAll().first;
+    final text =
+        "${await buildCategoryAudit(people, groups)}\n\n${buildDuplicatesReport(groups)}";
+    await Clipboard.setData(ClipboardData(text: text));
+    _toast('Informe copiado. Pulsa Ctrl+V en el chat.');
+  }
+
+  void _detect() {
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const LinkChannelsPage()));
+  }
+
+  Future<void> _confirmDelete(Group g) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar grupo'),
+        content: Text('Â¿Eliminar "${g.name}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _repo.delete(g.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final census = ref.watch(censusProviderFor(censusSources.first));
+    final people = census.people;
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Grupos'),
+          actions: [
+            IconButton(
+              tooltip: 'Informe de categorÃ­as (copia al portapapeles)',
+              icon: const Icon(Icons.fact_check),
+              onPressed: () => _audit(people),
+            ),
+            IconButton(
+              tooltip: 'Detectar canales de Telegram',
+              icon: const Icon(Icons.link),
+              onPressed: _detect,
+            ),
+          ],
+          bottom: const TabBar(
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: Colors.white,
+            labelStyle: TextStyle(fontWeight: FontWeight.bold),
+            tabs: [
+              Tab(text: 'Grupos'),
+              Tab(text: 'Sin grupo'),
+            ],
+          ),
+        ),
+        floatingActionButton: FloatingActionButton(
+          tooltip: 'Nuevo grupo',
+          onPressed: _open,
+          child: const Icon(Icons.add),
+        ),
+        body: StreamBuilder<List<Group>>(
+          stream: _repo.watchAll(),
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return const Center(
+                child: Text('No se pudieron cargar los grupos.'),
+              );
+            }
+            if (!snap.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final groups = snap.data!;
+            return TabBarView(
+              children: [
+                _groupsList(groups, people, census),
+                UngroupedTab(people: people, groups: groups),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _groupsList(
+    List<Group> groups,
+    List<CensusPerson> people,
+    CensusState census,
+  ) {
+    if (groups.isEmpty) {
+      return const Center(
+        child: Text('Todavía no hay grupos. Se crean al cargar el censo.'),
+      );
+    }
+
+    final porSeccion = groupBySection(groups);
+
+    String contador(List<Group> lista) {
+      final n = lista.length;
+      final grupos = n == 1 ? '1 grupo' : '$n grupos';
+      if (people.isEmpty) return grupos;
+      final total = lista.fold<int>(
+        0,
+        (suma, g) => suma + membersOf(g, people).length,
+      );
+      final personas = total == 1 ? '1 persona' : '$total personas';
+      return '$grupos · $personas';
+    }
+
+    Widget tile(Group g) => ListTile(
+          title: Text(g.name),
+          subtitle: Text(
+            g.telegramChatId.isEmpty
+                ? '⚠ Falta canal  ·  ${_summary(g)}'
+                : _summary(g),
+          ),
+          onTap: () => _open(g),
+          leading: people.isEmpty
+              ? null
+              : CircleAvatar(child: Text('${membersOf(g, people).length}')),
+          trailing: IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _confirmDelete(g),
+          ),
+        );
+
+    return ListView(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: people.isEmpty
+                  ? null
+                  : () => exportGroupsPdf(groups, people),
+              icon: const Icon(Icons.picture_as_pdf),
+              label: const Text('PDF de grupos y miembros'),
+            ),
+          ),
+        ),
+        if (people.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              census.loading
+                  ? 'Cargando el censo para contar miembros...'
+                  : 'No se pudo leer el censo, no se cuentan miembros.',
+            ),
+          ),
+        ExpansionTile(
+          initiallyExpanded: false,
+          title: const Text(
+            todasLasCategorias,
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          subtitle: Text(contador(groups)),
+          children: [for (final g in groups) tile(g)],
+        ),
+        for (final entrada in porSeccion.entries)
+          ExpansionTile(
+            initiallyExpanded: false,
+            title: Text(entrada.key),
+            subtitle: Text(contador(entrada.value)),
+            children: [for (final g in entrada.value) tile(g)],
+          ),
+      ],
+    );
+  }
+}
+
+
+
+
+===== lib\features\census\census_page.dart =====
+// lib/features/census/census_page.dart
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_filter_bar.dart';
+import 'census_filters.dart';
+import 'census_form_page.dart';
+import 'census_new_page.dart';
+import 'census_pdf.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_sort.dart';
+import 'census_sort_menu.dart';
+import 'census_source.dart';
+import 'census_tile.dart';
+
+class CensusPage extends ConsumerStatefulWidget {
+  const CensusPage({super.key, required this.source});
+
+  final CensusSource source;
+
+  @override
+  ConsumerState<CensusPage> createState() => _CensusPageState();
+}
+
+class _CensusPageState extends ConsumerState<CensusPage> {
+  final _ctrl = TextEditingController();
+  String _query = '';
+  CensusFilters _filters = {};
+  String _sort = CensusKeys.name;
+
+  bool get _isAgsSur => widget.source.sheetId == censusSources.first.sheetId;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(censusProviderFor(widget.source).notifier).autoLoad(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _exportPdf(List<CensusPerson> people) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await exportCensusPdf(widget.source.title, people);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo crear el PDF: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final provider = censusProviderFor(widget.source);
+    final s = ref.watch(provider);
+    final notifier = ref.read(provider.notifier);
+    final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
+    final results = sortPeople(applyFilters(s.people, _query, _filters), _sort);
+    final loaded = s.people.isNotEmpty;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.source.title),
+        actions: [
+          IconButton(
+            tooltip: filtering
+                ? 'Listado PDF (${results.length} resultados)'
+                : 'Listado PDF (todo el censo)',
+            icon: const Icon(Icons.picture_as_pdf),
+            onPressed: loaded ? () => _exportPdf(results) : null,
+          ),
+        ],
+      ),
+      floatingActionButton: (_isAgsSur && loaded)
+          ? FloatingActionButton.extended(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => CensusNewPage(source: widget.source),
+                ),
+              ),
+              icon: const Icon(Icons.person_add),
+              label: const Text('Nuevo afiliado'),
+            )
+          : null,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: s.loading
+                ? const CircularProgressIndicator()
+                : loaded
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _ctrl,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: 'Buscar por nombre, apellidos o DNI', isDense: true,
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () {
+                                    _ctrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(30),
+                            borderSide: BorderSide(color: cs.primary),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      CensusFilterBar(
+                        people: s.people,
+                        filters: _filters,
+                        onChanged: (f) => setState(() => _filters = f),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              filtering
+                                  ? '${results.length} de ${s.people.length} afiliados'
+                                  : '${s.people.length} afiliados',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          if (hasActiveFilters(_filters)) TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact), onPressed: () => setState(() => _filters = {}), child: const Text('Borrar filtros')), CensusSortMenu(
+                            value: _sort,
+                            onChanged: (v) => setState(() => _sort = v),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: results.isEmpty
+                            ? const Center(child: Text('Sin resultados'))
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 80),
+                                itemCount: results.length,
+                                itemBuilder: (_, i) => CensusTile(
+                                  person: results[i],
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => CensusFormPage(
+                                        person: results[i],
+                                        source: widget.source,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.groups, size: 72, color: cs.primary),
+                      const SizedBox(height: 12),
+                      const Text('Carga el censo desde Google Drive'),
+                      if (s.error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          s.error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: cs.error),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: notifier.loadFromGoogle,
+                        icon: const Icon(Icons.cloud_download),
+                        label: const Text('Cargar desde Drive'),
+                      ),
+                      TextButton(
+                        onPressed: notifier.pickAndLoad,
+                        child: const Text('O cargar desde archivo'),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+===== lib\features\census\census_filter_bar.dart =====
+// lib/features/census/census_filter_bar.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_filters.dart';
+import 'census_options.dart';
+import 'census_person.dart';
+import 'census_search.dart';
+
+class CensusFilterBar extends StatelessWidget {
+  const CensusFilterBar({
+    super.key,
+    required this.people,
+    required this.filters,
+    required this.onChanged,
+  });
+
+  final List<CensusPerson> people;
+  final CensusFilters filters;
+  final ValueChanged<CensusFilters> onChanged;
+
+  Future<void> _pick(BuildContext context, String key, String label) async {
+    final options = key == CensusKeys.status
+        ? ['ACTIVO', 'BAJA']
+        : [
+            if (people.any((p) => p.get(key).trim().isEmpty)) '',
+            ...optionsFor(people, key),
+          ];
+    final result = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _PickDialog(
+        label: label,
+        options: options,
+        selected: filters[key] ?? {},
+      ),
+    );
+    if (result == null) return;
+    onChanged({...filters, key: result});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 0,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final f in filterFields) _button(context, f.$1, f.$2),
+      ],
+    );
+  }
+
+  Widget _button(BuildContext context, String key, String label) {
+    final n = (filters[key] ?? {}).length;
+    final text = n > 0 ? '$label ($n)' : label;
+    return n > 0
+        ? FilledButton.tonal(
+            onPressed: () => _pick(context, key, label), style: const ButtonStyle(visualDensity: VisualDensity.compact, padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10))),
+            child: Text(text),
+          )
+        : OutlinedButton(
+            onPressed: () => _pick(context, key, label), style: const ButtonStyle(visualDensity: VisualDensity.compact, padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10))),
+            child: Text(text),
+          );
+  }
+}
+
+class _PickDialog extends StatefulWidget {
+  const _PickDialog({
+    required this.label,
+    required this.options,
+    required this.selected,
+  });
+
+  final String label;
+  final List<String> options;
+  final Set<String> selected;
+
+  @override
+  State<_PickDialog> createState() => _PickDialogState();
+}
+
+class _PickDialogState extends State<_PickDialog> {
+  late final Set<String> _sel = {...widget.selected};
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  String _text(String o) => o.isEmpty ? '(sin indicar)' : o;
+
+  List<String> get _visible {
+    final tokens = foldText(_query)
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return widget.options;
+    return widget.options.where((o) {
+      final hay = foldText(_text(o));
+      return tokens.every(hay.contains);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    final desktop = MediaQuery.of(context).size.width > 600;
+    return AlertDialog(
+      title: Text(widget.label),
+      content: SizedBox(
+        width: 380,
+        height: 460,
+        child: Column(
+          children: [
+            TextField(
+              controller: _search,
+              autofocus: desktop,
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: 'Buscar ${widget.label.toLowerCase()}...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.start,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: visible.isEmpty
+                        ? null
+                        : () => setState(() => _sel.addAll(visible)),
+                    icon: const Icon(Icons.done_all),
+                    label: Text('Marcar todos (${visible.length})'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _sel.removeAll(visible)),
+                    child: const Text('Quitar todos'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: visible.isEmpty
+                  ? const Center(child: Text('Sin resultados'))
+                  : ListView.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (_, i) {
+                        final o = visible[i];
+                        return CheckboxListTile(
+                          dense: true,
+                          value: _sel.contains(o),
+                          title: Text(_text(o)),
+                          onChanged: (v) => setState(() {
+                            if (v == true) {
+                              _sel.add(o);
+                            } else {
+                              _sel.remove(o);
+                            }
+                          }),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, <String>{}),
+          child: const Text('Limpiar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _sel),
+          child: Text('Aplicar (${_sel.length})'),
+        ),
+      ],
+    );
+  }
+}
+
+===== lib\features\census\census_filters.dart =====
+// lib/features/census/census_filters.dart
+import 'census_person.dart';
+import 'census_search.dart';
+
+const filterFields = <(String, String)>[
+  (CensusKeys.category, 'Categoría'),
+  (CensusKeys.link, 'Vinculación'),
+  (CensusKeys.center, 'Centro'),
+  (CensusKeys.service, 'Servicio'),
+  (CensusKeys.status, 'Estado'),
+];
+
+typedef CensusFilters = Map<String, Set<String>>;
+
+bool hasActiveFilters(CensusFilters f) => f.values.any((s) => s.isNotEmpty);
+
+String filterValueOf(CensusPerson p, String key) {
+  if (key == CensusKeys.status) return p.isActive ? 'ACTIVO' : 'BAJA';
+  return p.get(key).trim();
+}
+
+List<CensusPerson> applyFilters(
+  List<CensusPerson> all,
+  String query,
+  CensusFilters filters,
+) {
+  final tokens = foldText(query)
+      .split(RegExp(r'[\s,]+'))
+      .where((t) => t.isNotEmpty)
+      .toList();
+  return all.where((p) {
+    for (final e in filters.entries) {
+      if (e.value.isEmpty) continue;
+      if (!e.value.contains(filterValueOf(p, e.key))) return false;
+    }
+    if (tokens.isEmpty) return true;
+    final hay = '${foldText(p.name)} ${foldText(p.dni)}';
+    return tokens.every(hay.contains);
+  }).toList();
+}
+
+===== lib\features\census\census_providers.dart =====
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_google.dart';
+import 'census_person.dart';
+import 'census_proxy.dart';
+import 'census_reader.dart';
+import 'census_source.dart';
+
+class CensusState {
+  const CensusState({
+    this.people = const [],
+    this.fileName,
+    this.error,
+    this.loading = false,
+    this.fromGoogle = false,
+  });
+
+  final List<CensusPerson> people;
+  final String? fileName;
+  final String? error;
+  final bool loading;
+  final bool fromGoogle;
+}
+
+class CensusNotifier extends Notifier<CensusState> {
+  CensusNotifier(this.source);
+
+  final CensusSource source;
+
+  @override
+  CensusState build() => const CensusState();
+
+  Future<void> _run(
+    String name,
+    Future<List<CensusPerson>> Function() job, {
+    bool fromGoogle = false,
+  }) async {
+    state = const CensusState(loading: true);
+    try {
+      state = CensusState(
+        people: await job(),
+        fileName: name,
+        fromGoogle: fromGoogle,
+      );
+    } catch (e) {
+      state = CensusState(error: 'No se pudo cargar el censo: $e');
+    }
+  }
+
+  Future<void> loadFromGoogle() => _run(
+    'Google Drive',
+    () async => censusFromRows(await fetchCensusRows(source.sheetId)),
+    fromGoogle: true,
+  );
+
+  Future<void> autoLoad() async {
+    if (state.people.isNotEmpty || state.loading) return;
+    await loadFromGoogle();
+  }
+
+  Future<void> pickAndLoad() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx', 'ods'],
+    );
+
+    if (result.isEmpty) return;
+
+    final file = result.first;
+
+    try {
+      final bytes = await file.readAsBytes();
+      await _run(file.name, () async => readCensus(bytes));
+    } catch (_) {
+      state = const CensusState(error: 'No se pudo leer el archivo');
+    }
+  }
+
+  Future<List<String>> recuperarPersona(CensusPerson p, String centro) async {
+    final avisos = await recuperarPersonaProxy(
+      source.sheetId,
+      p.phone,
+      p.name,
+      centro,
+    );
+    await loadFromGoogle();
+    return avisos;
+  }
+
+  Future<List<String>> deletePerson(CensusPerson p) async {
+    final avisos = await deletePersonProxy(
+      source.sheetId,
+      p.row,
+      p.phone,
+      p.name,
+    );
+    await loadFromGoogle();
+    return avisos;
+  }
+
+  Future<List<String>> bajaPersona(
+    CensusPerson p,
+    String tipo,
+    String centro,
+  ) async {
+    final avisos = await bajaPersonaProxy(
+      source.sheetId,
+      p.phone,
+      p.name,
+      tipo,
+      centro,
+    );
+    await loadFromGoogle();
+    return avisos;
+  }
+
+  Future<void> savePerson(CensusPerson p, Map<String, String> changes) async {
+    await saveCensusRow(source.sheetId, p, changes);
+    final updated = CensusPerson(row: p.row, values: {...p.values, ...changes});
+    state = CensusState(
+      people: [for (final x in state.people) x.row == p.row ? updated : x],
+      fileName: state.fileName,
+      fromGoogle: true,
+    );
+  }
+}
+
+final _providers = <String, NotifierProvider<CensusNotifier, CensusState>>{};
+
+NotifierProvider<CensusNotifier, CensusState> censusProviderFor(
+  CensusSource s,
+) => _providers.putIfAbsent(
+  s.sheetId,
+  () => NotifierProvider<CensusNotifier, CensusState>(() => CensusNotifier(s)),
+);
+
+
+===== lib\features\census\census_source.dart =====
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/security/google_config.dart';
+
+class CensusSource {
+  const CensusSource({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.sheetId,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final String sheetId;
+}
+
+// Para añadir un censo: copia un bloque, cambia título, icono e ID de la hoja.
+// El ID es el texto entre /d/ y /edit del enlace de Drive.
+const censusSources = <CensusSource>[
+  CensusSource(
+    title: 'CENSO AGS SUR DE SEVILLA',
+    subtitle: 'Afiliados del Área de Gestión Sanitaria Sur',
+    icon: Icons.local_hospital,
+    sheetId: censusSheetId,
+  ),
+  CensusSource(
+    title: 'CENSO GENERAL CSIF SEVILLA',
+    subtitle: 'Afiliados de CSIF en toda la provincia',
+    icon: Icons.public,
+    sheetId: censusGeneralSheetId,
+  ),
+];
+

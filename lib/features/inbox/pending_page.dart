@@ -1,5 +1,9 @@
 // lib/features/inbox/pending_page.dart
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 
 import '../groups/group_model.dart';
 import '../groups/groups_repository.dart';
@@ -142,6 +146,58 @@ class _PendingPageState extends State<PendingPage> {
   Future<void> _authorize(int id) async {
     await _allowedRepo.add(id);
     await _load();
+  }
+
+  /// Descarga el archivo del pendiente y lo muestra (imagen o PDF).
+  Future<void> _openFile(PendingEntry e) async {
+    final fid = e.item.fileId;
+    if (fid.isEmpty) {
+      _toast('Este pendiente es anterior y no guardó el archivo. Los nuevos sí se podrán abrir.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final dio = Dio();
+      final info = await dio.get(
+        'https://api.telegram.org/bot$token/getFile',
+        queryParameters: {'file_id': fid},
+      );
+      final path = info.data['result']['file_path'] as String;
+      final r = await dio.get<List<int>>(
+        'https://api.telegram.org/file/bot$token/$path',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = Uint8List.fromList(r.data ?? []);
+      final low = path.toLowerCase();
+      final isPdf = low.endsWith('.pdf');
+      final isImg = RegExp(r'\.(jpe?g|png|webp|gif)$').hasMatch(low);
+      if (!mounted) return;
+      if (!isPdf && !isImg) {
+        _toast('Este tipo de archivo no se puede mostrar aquí: ${e.item.fileLabel}');
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(e.item.fileLabel)),
+            body: isPdf
+                ? PdfPreview(
+                    build: (_) async => bytes,
+                    useActions: false,
+                    canChangePageFormat: false,
+                  )
+                : InteractiveViewer(child: Center(child: Image.memory(bytes))),
+          ),
+        ),
+      );
+    } on DioException catch (err) {
+      _toast('No se pudo descargar: ${err.response?.data ?? err.message}');
+    } catch (err) {
+      _toast('Error: $err');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _discard(PendingEntry e) async {
@@ -359,6 +415,12 @@ class _PendingPageState extends State<PendingPage> {
               ],
             ),
             if (i.text.isNotEmpty) Text(i.text),
+            if (i.fileLabel.isNotEmpty)
+              TextButton.icon(
+                onPressed: _busy ? null : () => _openFile(e),
+                icon: const Icon(Icons.visibility),
+                label: const Text('Ver archivo'),
+              ),
             const SizedBox(height: 4),
             Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),

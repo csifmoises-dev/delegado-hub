@@ -1,4 +1,4 @@
-﻿// lib/features/census/census_page.dart
+// lib/features/census/census_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,8 +23,9 @@ class CensusPage extends ConsumerStatefulWidget {
   ConsumerState<CensusPage> createState() => _CensusPageState();
 }
 
-class _CensusPageState extends ConsumerState<CensusPage> {
+class _CensusPageState extends ConsumerState<CensusPage>
   final _ctrl = TextEditingController();
+  late final TabController _tabs = TabController(length: 2, vsync: this);
   String _query = '';
   CensusFilters _filters = {};
   String _sort = CensusKeys.name;
@@ -34,6 +35,9 @@ class _CensusPageState extends ConsumerState<CensusPage> {
   @override
   void initState() {
     super.initState();
+    _tabs.addListener(() {
+      if (!_tabs.indexIsChanging) setState(() {});
+    });
     Future.microtask(
       () => ref.read(censusProviderFor(widget.source).notifier).autoLoad(),
     );
@@ -42,6 +46,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
   @override
   void dispose() {
     _ctrl.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -63,12 +68,24 @@ class _CensusPageState extends ConsumerState<CensusPage> {
     final s = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
     final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
-    final results = sortPeople(applyFilters(s.people, _query, _filters), _sort);
+    final scope = [
+      for (final p in s.people)
+        if (p.isActive == (_tabs.index == 0)) p,
+    ];
+    final results = sortPeople(applyFilters(scope, _query, _filters), _sort);
     final loaded = s.people.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.source.title),
+        bottom: TabBar(
+          controller: _tabs,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          indicatorColor: Colors.white,
+          labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+          tabs: const [Tab(text: 'Activos'), Tab(text: 'De baja')],
+        ),
         actions: [
           IconButton(
             tooltip: filtering
@@ -94,7 +111,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: s.loading
                 ? const CircularProgressIndicator()
                 : loaded
@@ -105,7 +122,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                         controller: _ctrl,
                         onChanged: (v) => setState(() => _query = v),
                         decoration: InputDecoration(
-                          hintText: 'Buscar por nombre, apellidos o DNI',
+                          hintText: 'Buscar por nombre, apellidos o DNI', isDense: true,
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: _query.isEmpty
                               ? null
@@ -124,7 +141,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
                       CensusFilterBar(
                         people: s.people,
                         filters: _filters,
@@ -136,12 +153,12 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                           Expanded(
                             child: Text(
                               filtering
-                                  ? '${results.length} de ${s.people.length} afiliados'
-                                  : '${s.people.length} afiliados',
+                                  ? '${results.length} de ${scope.length} afiliados'
+                                  : '${scope.length} afiliados',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
-                          CensusSortMenu(
+                          if (hasActiveFilters(_filters)) TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact), onPressed: () => setState(() => _filters = {}), child: const Text('Borrar filtros')), CensusSortMenu(
                             value: _sort,
                             onChanged: (v) => setState(() => _sort = v),
                           ),
