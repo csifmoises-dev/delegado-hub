@@ -127,6 +127,25 @@ Map<String, List<String>> _listas(Map<String, dynamic> json) {
   };
 }
 
+/// Da de baja a una persona (FIN_CONTRATO, FUERA_AGS o DESAFILIADO).
+Future<List<String>> bajaPersonaProxy(
+  String sheetId,
+  String phone,
+  String name,
+  String tipo,
+  String centro,
+) async {
+  final json = await _call({
+    'action': 'baja',
+    'sheetId': sheetId,
+    'tel': phone,
+    'name': name,
+    'tipo': tipo,
+    'centro': centro,
+  });
+  return _avisos(json);
+}
+
 List<String> _avisos(Map<String, dynamic> json) {
   final avisos = (json['avisos'] as List?) ?? [];
   return [for (final a in avisos) '$a'];

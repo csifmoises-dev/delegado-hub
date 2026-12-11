@@ -88,6 +88,22 @@ class CensusNotifier extends Notifier<CensusState> {
     return avisos;
   }
 
+  Future<List<String>> bajaPersona(
+    CensusPerson p,
+    String tipo,
+    String centro,
+  ) async {
+    final avisos = await bajaPersonaProxy(
+      source.sheetId,
+      p.phone,
+      p.name,
+      tipo,
+      centro,
+    );
+    await loadFromGoogle();
+    return avisos;
+  }
+
   Future<void> savePerson(CensusPerson p, Map<String, String> changes) async {
     await saveCensusRow(source.sheetId, p, changes);
     final updated = CensusPerson(row: p.row, values: {...p.values, ...changes});

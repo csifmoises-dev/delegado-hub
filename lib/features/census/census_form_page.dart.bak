@@ -1,4 +1,5 @@
-﻿// lib/features/census/census_form_page.dart
+import 'census_official.dart';
+// lib/features/census/census_form_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -52,7 +53,8 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   late final _phone = TextEditingController(text: widget.person.phone);
   late final _email = TextEditingController(text: widget.person.email);
   late final Map<String, String> _sel = {
-    for (final k in _selKeys) k: widget.person.get(k),
+    for (final k in _selKeys)
+      k: (k == CensusKeys.status && widget.person.get(k).isEmpty) ? 'ACTIVO' : widget.person.get(k),
   };
   late List<String> _extra = [...widget.person.secondary];
   late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
@@ -83,8 +85,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   bool get _isSmall => widget.source.sheetId == censusSources.first.sheetId;
 
   /// Lista oficial de categorías (los grupos). Vacía si no ha llegado.
-  List<String> get _official =>
-      mergeOptions(_saved[CensusKeys.category] ?? const [], const []);
+  List<String> get _official {
+    final s = _saved[CensusKeys.category] ?? const <String>[];
+    return s.isNotEmpty ? mergeOptions(s, const []) : kCategoriasOficiales;
+  }
 
   /// Secundarias elegidas, sin la que ya sea la principal.
   List<String> get _extraClean {
@@ -160,6 +164,55 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     final em = v[CensusKeys.email]!;
     if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
     return null;
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar del censo'),
+        content: Text(
+          '¿Eliminar a ${widget.person.name}?\n\n'
+          'Se borra del censo y también de contactos y de la agenda. '
+          'No se puede deshacer desde la app.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(widget.source).notifier);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.deletePerson(widget.person);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            avisos.isEmpty ? 'Eliminado' : 'Eliminado. ${avisos.join(' ')}',
+          ),
+        ),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo eliminar: $e';
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -351,6 +404,15 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                   ),
                 ],
               ),
+              if (_isSmall && canSave)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton.icon(
+                    onPressed: _saving ? null : _delete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Eliminar del censo'),
+                  ),
+                ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),

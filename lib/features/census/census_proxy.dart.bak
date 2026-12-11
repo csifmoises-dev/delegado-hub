@@ -1,0 +1,149 @@
+// lib/features/census/census_proxy.dart
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
+
+const _url =
+    'https://script.google.com/macros/s/AKfycbxe6YelenU5E24Vs5Ddj8u-hT3Xtd9sBiiIC3WIVlGwrCTIMc4Pdco3Hzdvs_3pLyJOKQ/exec';
+
+const _limit = Duration(seconds: 60);
+
+Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
+  try {
+    return await _once(body);
+  } on StateError {
+    rethrow;
+  } catch (_) {
+    try {
+      return await _once(body);
+    } on StateError {
+      rethrow;
+    } catch (e) {
+      throw StateError('Sin conexión con el censo (v6, ${e.runtimeType}).');
+    }
+  }
+}
+
+Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
+  final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+  if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
+  // Sin cabeceras propias: así la petición es "simple" y el navegador
+  // no pide comprobación CORS previa.
+  var r = await http
+      .post(Uri.parse(_url), body: jsonEncode({...body, 'idToken': token}))
+      .timeout(
+        _limit,
+        onTimeout: () =>
+            throw StateError('El censo tarda demasiado en responder (v6).'),
+      );
+  // En Windows/Android la redirección de Apps Script (302) no se sigue sola
+  // tras un POST: se lee la respuesta con GET en la dirección indicada.
+  var saltos = 0;
+  while ({301, 302, 303, 307, 308}.contains(r.statusCode) && saltos < 5) {
+    final loc = r.headers['location'];
+    if (loc == null || loc.isEmpty) break;
+    r = await http.get(Uri.parse(loc)).timeout(
+      _limit,
+      onTimeout: () =>
+          throw StateError('El censo tarda demasiado en responder (v6).'),
+    );
+    saltos++;
+  }
+  final raw = utf8.decode(r.bodyBytes);
+  if (!raw.trimLeft().startsWith('{')) {
+    throw StateError(
+      'El script no devolvió datos (v6, código ${r.statusCode}). '
+      'Revisa que la implementación tenga acceso para "Cualquier usuario".',
+    );
+  }
+  final json = jsonDecode(raw) as Map<String, dynamic>;
+  if (json['ok'] != true) throw StateError('${json['error']}');
+  return json;
+}
+
+Future<List<List<Object?>>> fetchRowsProxy(String sheetId) async {
+  final json = await _call({'action': 'read', 'sheetId': sheetId});
+  final values = (json['values'] as List?) ?? [];
+  return [for (final r in values) List<Object?>.from(r as List)];
+}
+
+/// Guarda las celdas y devuelve los avisos de contactos (duplicados, bajas...).
+Future<List<String>> writeCellsProxy(
+  String sheetId,
+  Map<String, String> cells,
+) async {
+  final json = await _call({
+    'action': 'write',
+    'sheetId': sheetId,
+    'changes': [
+      for (final e in cells.entries) {'range': e.key, 'value': e.value},
+    ],
+  });
+  return _avisos(json);
+}
+
+/// Listas cerradas (categoría, vinculación, centro) del censo AGS Sur.
+Future<Map<String, List<String>>> fetchListsProxy(String sheetId) async {
+  final json = await _call({'action': 'lists', 'sheetId': sheetId});
+  return _listas(json);
+}
+
+/// Valores añadidos a mano (pestaña LISTAS del censo AGS Sur).
+Future<Map<String, List<String>>> fetchSavedListsProxy(String sheetId) async {
+  final json = await _call({'action': 'savedLists', 'sheetId': sheetId});
+  return _listas(json);
+}
+
+/// Guarda un valor nuevo en la pestaña LISTAS.
+Future<void> addValueProxy(String sheetId, String field, String value) async {
+  await _call({
+    'action': 'addValue',
+    'sheetId': sheetId,
+    'field': field,
+    'value': value,
+  });
+}
+
+/// Crea una persona nueva en AGS Sur y devuelve los avisos.
+Future<List<String>> addPersonProxy(
+  String sheetId,
+  Map<String, String> fields,
+) async {
+  final json = await _call({
+    'action': 'add',
+    'sheetId': sheetId,
+    'fields': fields,
+  });
+  return _avisos(json);
+}
+
+Map<String, List<String>> _listas(Map<String, dynamic> json) {
+  final raw = (json['listas'] as Map?) ?? {};
+  return {
+    for (final e in raw.entries)
+      '${e.key}': [for (final x in e.value as List) '$x'],
+  };
+}
+
+List<String> _avisos(Map<String, dynamic> json) {
+  final avisos = (json['avisos'] as List?) ?? [];
+  return [for (final a in avisos) '$a'];
+}
+/// Elimina a una persona del censo AGS Sur (y de contactos y agenda).
+Future<List<String>> deletePersonProxy(
+  String sheetId,
+  int row,
+  String phone,
+  String name,
+) async {
+  final json = await _call({
+    'action': 'delete',
+    'sheetId': sheetId,
+    'row': row,
+    'tel': phone,
+    'name': name,
+  });
+  return _avisos(json);
+}

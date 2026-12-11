@@ -28,3 +28,10 @@
   - Pendientes: hasta 50, caducan a los 7 días (borrado sin aviso), se borran al enviarse; entrada por Compartir a la app en Android; solo file_id en Firestore.
   Para anotar en docs/ideas.md:
 - Auto-envío: aviso general = 1 solo canal (TODOS o ACTIVOS), sin repetir en canales de categoría. Con categorías = canales nombrados, sin repetir destino. Colectivos A1/A2/C1/C2/Gestión y Servicios = tabla de categorías (propuesta pendiente de corregir).
+## Reglas de interpretación de carteles (11/12/2026)
+- Coincidir por nombre completo o alias, probando primero el más largo, y quitar del texto lo ya reconocido. Así "Celador/a Conductor/a" no activa también "Celador/a". Regla general para cualquier categoría contenida en otra.
+- Tabla de alias para las variantes del texto: "Epidemiólogo/a de Atención Primaria" = Epidemiólogo/a Atención Primaria; "Técnico/a de Salud en Sanidad Ambiental" = Téc. Salud Sanidad Ambiental; "de" y "en" opcionales.
+- No puntuar por palabras sueltas ("Enfermero/a", "Especialista").
+- Caso de prueba (cartel 09.12.26, concurso de traslados): debe proponer solo Epidemiólogo/a Atención Primaria, Enfermero/a Especialista en Enfermería del Trabajo, Enfermero/a Especialista en Enfermería de Salud Mental y Téc. Salud Sanidad Ambiental.
+- Pendientes: poder abrir la imagen del pendiente al tocarla.
+- Siglas del proposer: tabla _aliases en group_proposer.dart (TCAE, TFA, TFAD, TMFA, TMEI). Para añadir otra, se escribe la clave con el nombre del grupo sin tildes y en minúsculas.

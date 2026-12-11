@@ -97,3 +97,74 @@ Abierto: crear los canales de Telegram que faltan con crear_canales.py (--crear,
 Censo AGS Sur limpiado el 08-09/12/2026: 58 duplicados fusionados (se conserva la fila con DNI y las demás categorías pasan a secundarias), categorías normalizadas (Celador/a, Auxiliar Administrativo/a...), desempleados solo con centro DESEMPLEADOS y 31 categorías puestas. 20 desempleados añadidos a la hoja de Contactos.
 Pendiente: 31 afiliados sin categoría (17 de H. Valme y otros, 14 desempleados; incluye GESTION Y SERVICIOS y DESCONOCIDO), 3 con secundaria DESEMPLEADOS y centro H. VALME (BUENAVISTA, PEREZ DURAN, SALAS MORO), grupo DESEMPLEADOS a definir por Centros, revisar grupos con nombres de categoría antiguos, sincronizarAgenda aún en SIMULACRO (261 contactos por crear).
 Siguiente: sincronizarAgenda con SIMULACRO=false, después token del bot (paso 37 después).
+
+nciona:
+
+Acceso y datos: login con roles Master y Delegado, y censo (buscador, ficha editable, altas, avisos de duplicados, guardado en Drive).
+Grupos: 106 (105 categorías del SAS más Veterinario/a), con secciones A1/A2/C1/C2 Sanitario, A1/A2/C1/C2 GyS, Grupo E y Grupo A4. Se ven contraídos en Grupos y en Redactar.
+Canales: todos los grupos tienen canal de Telegram y enlace de invitación. TCAE tiene canal nuevo y Pinche ya tiene su enlace.
+Envío: Redactar con adjuntos, historial, WhatsApp semiautomático, y PDF de grupos y de afiliados sin grupo.
+Pendientes: recibe lo que llega al bot, con botón "Elegir grupo", chips por grupo y caducidad a 7 días.
+
+Pendiente: las tres tareas de abajo, y después sincronizarAgenda con SIMULACRO=false, el token del bot y el paso 37 (filtros combinados y PDF).
+
+Las tres tareas
+
+1. Interpretación del cartel. El cartel del 09.12.26 debería proponer solo 4 grupos:
+
+Epidemiólogo/a Atención Primaria
+Enfermero/a Especialista en Enfermería del Trabajo
+Enfermero/a Especialista en Enfermería de Salud Mental
+Téc. Salud Sanidad Ambiental
+
+Tu captura propone Enfermero/a y otras dos especialistas equivocadas, lo que sugiere que el código puntúa por palabras sueltas ("Enfermero/a", "Especialista"). Hay dos causas más:
+
+Los nombres que salen en la captura son los antiguos (Especialista Familiar…), así que ese móvil tiene la versión vieja.
+Los carteles no escriben igual que los grupos: "Epidemiólogo/a de Atención Primaria" y "Técnico/a de Salud en Sanidad Ambiental".
+
+La regla que te propongo: buscar nombres completos o alias, empezando por el más largo, y borrar del texto lo ya reconocido. Así "Celador/a Conductor/a" gasta esa frase y ya no puede activar "Celador/a". Vale para cualquier categoría futura que contenga a otra. No he visto group_proposer.dart, así que no puedo tocarlo todavía.
+
+2. Abrir la imagen desde Pendientes. Lo más natural es que al tocar el título ("Imagen") se abra a pantalla completa. Para eso necesito ver cómo guarda la imagen cada pendiente y de dónde saca el token del bot, que es el otro fallo abierto.
+
+3. Revisión de botones. Se hace pantalla por pantalla, empezando por functions_page.dart.
+## Actualización 11/12/2026
+- Grupos y canales cerrados: 106 grupos = 105 categorías del SAS + Veterinario/a, con nombre oficial. Todos tienen telegramChatId e inviteLink (TCAE con canal nuevo; Pinche con enlace generado con Telethon).
+- desired_groups.dart pasa a nombres oficiales (antes recreaba 14 grupos con nombres antiguos al cargar el censo). Los 14 antiguos se borran de Firestore con borrar_viejos.py. Comprobar que el total sigue en 106 tras abrir la app en cada dispositivo.
+- crear_canales.py: tabla ALIAS vaciada (copia en crear_canales.py.bak). Ya no queda nada por crear.
+- Secciones en Grupos y Redactar: A1/A2/C1/C2 Sanitario, A1/A2/C1/C2 GyS, Grupo E y Grupo A4 (Veterinario/a). Contraídas al abrir. Definidas en group_sections.dart.
+
+## Pendiente prioritario (por orden)
+1. Interpretación de carteles en Pendientes (group_proposer.dart): ver ideas.md.
+2. Abrir la imagen del pendiente al tocarla.
+3. Revisar botones y funcionalidades pantalla por pantalla (empezar por functions_page.dart).
+Después: sincronizarAgenda con SIMULACRO=false, token del bot, paso 37 (filtros y PDF).
+
+## Actualización 11/12/2026 (tarea 1)
+- Hecho: group_proposer.dart reescrito. Solo cuenta el nombre completo del grupo o su sigla (TCAE, TFA, TMFA, TMEI), el más largo primero, quitando del texto lo ya reconocido. Admite variantes de género y palabras de enlace (de, en, del...). Devuelve los grupos en el orden del cartel. Ya no mira centros ni ámbitos.
+- Pendiente de comprobar en la app: el cartel del 09.12.26 debe proponer solo 4 grupos. Los móviles con la versión vieja deben actualizarse.
+- Siguiente: tarea 2 (abrir la imagen del pendiente al tocarla), después tarea 3.
+
+
+## Resumen de sesión 11/12/2026 (para retomar en otro perfil)
+
+### Tarea 1 (propuesta de grupos en Pendientes): HECHA, falta probar en la app
+- group_proposer.dart reescrito: solo coincide el nombre completo del grupo o su sigla (tabla _aliases: TCAE, TFA, TFAD, TMFA, TMEI), el más largo primero, quitando del texto lo ya reconocido. Admite género (enfermero/a, enfermera) y palabras de enlace (de, en, del, la, y, para). Devuelve los grupos en el orden del cartel. Ya no usa centros ni ámbitos. Pasa flutter analyze.
+- pending_page.dart ya tenía _maxProposals = 8, no se tocó.
+- Comprobar: cartel del 09.12.26 debe proponer solo 4 grupos (Epidemiólogo/a Atención Primaria, Enfermero/a Especialista en Enfermería del Trabajo, Enfermero/a Especialista en Enfermería de Salud Mental, Téc. Salud Sanidad Ambiental). Los móviles con versión vieja deben actualizarse.
+- Pendientes: tarea 2 (abrir la imagen del pendiente al tocarla; necesita ver pending_repository.dart, telegram_inbox.dart, telegram_forwarder.dart, bot_token_store.dart, pubspec.yaml) y tarea 3 (revisar botones, empezando por functions_page.dart). Después: sincronizarAgenda con SIMULACRO=false, token del bot, paso 37.
+
+### Flujo de BAJA en la ficha del censo: EN CURSO
+Situación inicial: en la ficha, Estado ACTIVO/BAJA (con motivo y fecha automática). Al guardar con BAJA, el script (quitarBajas_) borraba a la persona de Contactos y de la agenda; en el AGS Sur la fila se quedaba con ESTADO=BAJA. El botón "Eliminar del censo" (borra de censo, contactos y agenda) se mantiene igual.
+Datos vistos: ambos censos ya tienen ESTADO, FECHA BAJA y MOTIVO BAJA. AGS Sur: 745 ACTIVO, 2 BAJA (motivo VIRGEN DEL ROCIO), 2 con ESTADO vacío. En el censo general la columna ESTADO está sucia (contiene categorías antiguas): no fiarse de ella.
+Decisiones del usuario (tres opciones al pulsar Baja):
+1. FIN DE CONTRATO: centro DESEMPLEADOS, vinculación en blanco, sigue activo en AGS Sur y en Contactos (notas vacías); mantiene sus categorías.
+2. FUERA DEL AGS (centro opcional): la fila pasa a la pestaña "FUERA DEL AGS" del AGS Sur; en el general se cambia CENTRO TRABAJO al centro indicado o a "FUERA DEL AGS"; en Contactos y agenda sigue con la nota "FUERA DEL AGS: <centro>" o "FUERA DEL AGS". No usar la palabra "traslado" en ningún sitio.
+3. DESAFILIADO: la fila pasa a la pestaña "DESAFILIADOS" (en AGS Sur y, por defecto, también en el general); en Contactos y agenda queda la nota "DESAFILIADO".
+Las pestañas extra no cuentan en el censo ni en los grupos (la app solo lee la primera).
+Hecho en Apps Script (a mano, no por PowerShell): doPost sustituido con la acción nueva "baja" (solo AGS Sur) y archivo nuevo Baja.gs (bajaPersona_, bajaMover_, bajaFilaGeneral_, bajaContactos_, bajaAgenda_, simularBaja). Con SIMULAR = true no escribe nada.
+Probado: simulación de FUERA_AGS con una persona de prueba, correcta (AGS Sur, general, Contactos y agenda localizados).
+Falta:
+- Simular FIN_CONTRATO y DESAFILIADO. Después, hacer copia de los dos censos en Drive y probar en real con una persona de prueba.
+- Publicar nueva versión del Apps Script.
+- App: añadir bajaPersonaProxy en census_proxy.dart (acción baja con tel, name, tipo, centro), método en el provider (hay que ver census_providers.dart) y, en census_form_page.dart, un cuadro con las tres opciones al elegir BAJA (centro opcional en FUERA DEL AGS), con confirmación y recarga del censo al terminar.
+- Decidir: mover a mano las 2 bajas antiguas (VIRGEN DEL ROCIO) a la pestaña FUERA DEL AGS y recuperar sus contactos; revisar las 2 personas con ESTADO vacío; consultar con protección de datos de CSIF si se conserva el teléfono de los desafiliados en la agenda.

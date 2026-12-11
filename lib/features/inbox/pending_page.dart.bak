@@ -12,12 +12,26 @@ import 'pending_repository.dart';
 import 'telegram_forwarder.dart';
 import 'telegram_inbox.dart';
 
+/// Máximo de grupos propuestos automáticamente por mensaje.
+const _maxProposals = 3;
+
 String _left(DateTime created) {
   final d = created
       .add(const Duration(days: pendingDays))
       .difference(DateTime.now())
       .inDays;
   return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
+}
+
+/// Minúsculas y sin tildes, para buscar en el desplegable.
+String _fold(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const to = 'aaaaeeeeiiiioooouuuun';
+  var r = s.toLowerCase();
+  for (var i = 0; i < from.length; i++) {
+    r = r.replaceAll(from[i], to[i]);
+  }
+  return r;
 }
 
 class PendingPage extends StatefulWidget {
@@ -34,6 +48,7 @@ class _PendingPageState extends State<PendingPage> {
   final _allowedRepo = AllowedUsersRepository();
   final _repo = PendingRepository();
   final _sel = <String, Set<String>>{};
+  final _shown = <String>{};
   List<PendingEntry> _entries = [];
   List<InboxItem> _blocked = [];
   List<Group> _groups = [];
@@ -90,7 +105,7 @@ class _PendingPageState extends State<PendingPage> {
               for (final g in proposeGroups(
                 '${e.item.text} ${e.ocrText}',
                 groups,
-              ))
+              ).take(_maxProposals))
                 g.id,
             },
           );
@@ -146,6 +161,84 @@ class _PendingPageState extends State<PendingPage> {
       _toast('Error: $err');
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  /// Desplegable con buscador para elegir cualquier grupo.
+  Future<void> _pickGroups(PendingEntry e) async {
+    final current = _sel[e.id] ??= {};
+    final tmp = {...current};
+    var query = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setD) {
+          final q = _fold(query.trim());
+          final shown = [
+            for (final g in _groups)
+              if (q.isEmpty || _fold(g.name).contains(q)) g,
+          ];
+          return AlertDialog(
+            title: const Text('Elegir grupos'),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Buscar grupo',
+                    ),
+                    onChanged: (v) => setD(() => query = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('Ningún grupo coincide'))
+                        : ListView(
+                            children: [
+                              for (final g in shown)
+                                CheckboxListTile(
+                                  dense: true,
+                                  value: tmp.contains(g.id),
+                                  title: Text(g.name),
+                                  subtitle: g.telegramChatId.isEmpty
+                                      ? const Text('Sin canal de Telegram')
+                                      : null,
+                                  onChanged: (on) => setD(
+                                    () => on == true
+                                        ? tmp.add(g.id)
+                                        : tmp.remove(g.id),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text('Aceptar (${tmp.length})'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (accepted == true && mounted) {
+      setState(() {
+        current
+          ..clear()
+          ..addAll(tmp);
+      });
+    }
   }
 
   Future<void> _send(PendingEntry e) async {
@@ -236,44 +329,77 @@ class _PendingPageState extends State<PendingPage> {
   Widget _card(PendingEntry e) {
     final i = e.item;
     final sel = _sel[e.id] ??= {};
+    final chosen = [
+      for (final g in _groups)
+        if (sel.contains(g.id)) g,
+    ];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
-              style: const TextStyle(fontWeight: FontWeight.bold),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _pickGroups(e),
+                  icon: const Icon(Icons.arrow_drop_down),
+                  label: const Text('Elegir grupo'),
+                ),
+              ],
             ),
             if (i.text.isNotEmpty) Text(i.text),
             const SizedBox(height: 4),
-            Text(
-              sel.isEmpty
-                  ? 'No hay grupos relacionados'
-                  : 'Se enviará a: ${_groups.where((g) => sel.contains(g.id)).map((g) => g.name).join(", ")}',
-              style: const TextStyle(fontSize: 12),
-            ),
-            const SizedBox(height: 4),
             Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final g in _groups)
-                  FilterChip(
-                    label: Text(
-                      g.telegramChatId.isEmpty
-                          ? '${g.name} (sin canal)'
-                          : g.name,
-                    ),
-                    selected: sel.contains(g.id),
-                    onSelected: (on) =>
-                        setState(() => on ? sel.add(g.id) : sel.remove(g.id)),
+            if (!_shown.contains(e.id))
+              Row(
+                children: [
+                  Text(
+                    sel.isEmpty
+                        ? 'Sin propuesta'
+                        : '${sel.length} grupos seleccionados',
+                    style: const TextStyle(fontSize: 12),
                   ),
-              ],
-            ),
+                  TextButton(
+                    onPressed: () => setState(() => _shown.add(e.id)),
+                    child: const Text('Mostrar grupos'),
+                  ),
+                ],
+              )
+            else if (chosen.isEmpty)
+              const Text(
+                'Sin propuesta. Usa "Elegir grupo" para escoger destino.',
+                style: TextStyle(fontSize: 12),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final g in chosen)
+                    InputChip(
+                      label: Text(
+                        g.telegramChatId.isEmpty
+                            ? '${g.name} (sin canal)'
+                            : g.name,
+                      ),
+                      onDeleted: _busy
+                          ? null
+                          : () => setState(() => sel.remove(g.id)),
+                    ),
+                ],
+              ),
             const SizedBox(height: 8),
             Row(
               children: [

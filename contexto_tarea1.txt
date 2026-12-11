@@ -1,0 +1,650 @@
+﻿
+===== lib\features\inbox\group_proposer.dart =====
+// lib/features/inbox/group_proposer.dart
+import '../groups/group_model.dart';
+import '../groups/group_terms.dart';
+
+/// Grupos que se proponen para un cartel: los que tienen su nombre, ámbito,
+/// centro o categoría escritos en el texto (palabra entera).
+List<Group> proposeGroups(String text, List<Group> groups) {
+  final hay = ' ${termWords(text)} ';
+  return [
+    for (final g in groups)
+      if (termsOf(g).any((t) => hay.contains(' $t '))) g,
+  ];
+}
+
+===== lib\features\groups\group_terms.dart =====
+// lib/features/groups/group_terms.dart
+import 'group_model.dart';
+
+/// Minúsculas y sin tildes, para comparar textos.
+String normalizeTerm(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const to = 'aaaaeeeeiiiioooouuuun';
+  var r = s.toLowerCase().trim();
+  for (var i = 0; i < from.length; i++) {
+    r = r.replaceAll(from[i], to[i]);
+  }
+  return r.replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// Palabras sueltas, sin tildes ni signos, separadas por un espacio.
+String termWords(String s) =>
+    normalizeTerm(s).replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+/// Palabras demasiado genéricas para identificar un grupo por sí solas.
+const _stopWords = {
+  'hospital', 'centro', 'salud', 'tecnico', 'tecnica', 'personal',
+  'grupo', 'para', 'sevilla', 'unidad', 'servicio', 'general',
+  'todos', 'todas',
+};
+
+/// Lo que identifica a un grupo en un cartel: su nombre, ámbito, centros y
+/// categorías, enteros y palabra a palabra (mínimo 4 letras, sin genéricas).
+/// El grupo que incluye a todos no se propone nunca por el texto.
+Set<String> termsOf(Group g) {
+  if (g.coversAll || g.legacy) return {};
+  final all = <String>[g.name, ...g.areas, ...g.centers, ...g.categories];
+  final out = <String>{};
+  for (final raw in all) {
+    final t = termWords(raw);
+    if (t.length >= 3) out.add(t);
+    for (final w in t.split(' ')) {
+      if (w.length >= 4 && !_stopWords.contains(w)) out.add(w);
+    }
+  }
+  return out;
+}
+
+===== lib\features\inbox\pending_page.dart =====
+// lib/features/inbox/pending_page.dart
+import 'package:material_ui/material_ui.dart';
+
+import '../groups/group_model.dart';
+import '../groups/groups_repository.dart';
+import '../messages/history_repository.dart';
+import '../settings/bot_token_store.dart';
+import 'allowed_users_repository.dart';
+import 'inbox_item.dart';
+import 'group_proposer.dart';
+import 'pending_repository.dart';
+import 'telegram_forwarder.dart';
+import 'telegram_inbox.dart';
+
+/// Máximo de grupos propuestos automáticamente por mensaje.
+const _maxProposals = 3;
+
+String _left(DateTime created) {
+  final d = created
+      .add(const Duration(days: pendingDays))
+      .difference(DateTime.now())
+      .inDays;
+  return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
+}
+
+/// Minúsculas y sin tildes, para buscar en el desplegable.
+String _fold(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const to = 'aaaaeeeeiiiioooouuuun';
+  var r = s.toLowerCase();
+  for (var i = 0; i < from.length; i++) {
+    r = r.replaceAll(from[i], to[i]);
+  }
+  return r;
+}
+
+class PendingPage extends StatefulWidget {
+  const PendingPage({super.key, required this.isMaster, required this.author});
+
+  final bool isMaster;
+  final String author;
+
+  @override
+  State<PendingPage> createState() => _PendingPageState();
+}
+
+class _PendingPageState extends State<PendingPage> {
+  final _allowedRepo = AllowedUsersRepository();
+  final _repo = PendingRepository();
+  final _sel = <String, Set<String>>{};
+  final _shown = <String>{};
+  List<PendingEntry> _entries = [];
+  List<InboxItem> _blocked = [];
+  List<Group> _groups = [];
+  int _waiting = 0;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _toast(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      if (token.isEmpty) throw Exception('Falta el token del bot en Ajustes.');
+      final items = await TelegramInbox(token).fetch();
+      final allowed = await _allowedRepo.load();
+      final groups = await GroupsRepository().watchAll().first;
+      await _repo.purgeExpired();
+      var entries = await _repo.loadAll();
+      final ok = [
+        for (final i in items)
+          if (allowed.contains(i.senderId)) i,
+      ];
+      final blocked = [
+        for (final i in items)
+          if (!allowed.contains(i.senderId)) i,
+      ];
+      final report = await _repo.saveNew(ok, {for (final e in entries) e.id});
+      if (report.saved > 0) entries = await _repo.loadAll();
+      await _confirmHandled(token, items, report.handled);
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _blocked = blocked;
+        _groups = groups;
+        _waiting = report.skippedFull;
+        for (final e in entries) {
+          _sel.putIfAbsent(
+            e.id,
+            () => {
+              for (final g in proposeGroups(
+                '${e.item.text} ${e.ocrText}',
+                groups,
+              ).take(_maxProposals))
+                g.id,
+            },
+          );
+        }
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'No se pudieron leer los mensajes: $e';
+      });
+    }
+  }
+
+  /// Quita de la cola de Telegram lo ya guardado (solo el tramo seguido).
+  Future<void> _confirmHandled(
+    String token,
+    List<InboxItem> items,
+    Set<int> handled,
+  ) async {
+    final sorted = [...items]..sort((a, b) => a.updateId.compareTo(b.updateId));
+    int? upTo;
+    for (final x in sorted) {
+      if (!handled.contains(x.updateId)) break;
+      upTo = x.updateId;
+    }
+    if (upTo == null) return;
+    try {
+      await TelegramForwarder(token).confirm(upTo + 1);
+    } catch (_) {}
+  }
+
+  Future<void> _authorize(int id) async {
+    await _allowedRepo.add(id);
+    await _load();
+  }
+
+  Future<void> _discard(PendingEntry e) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.delete(e.id);
+      if (mounted) {
+        setState(() {
+          _entries = [
+            for (final x in _entries)
+              if (x.id != e.id) x,
+          ];
+          _sel.remove(e.id);
+        });
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Desplegable con buscador para elegir cualquier grupo.
+  Future<void> _pickGroups(PendingEntry e) async {
+    final current = _sel[e.id] ??= {};
+    final tmp = {...current};
+    var query = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setD) {
+          final q = _fold(query.trim());
+          final shown = [
+            for (final g in _groups)
+              if (q.isEmpty || _fold(g.name).contains(q)) g,
+          ];
+          return AlertDialog(
+            title: const Text('Elegir grupos'),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Buscar grupo',
+                    ),
+                    onChanged: (v) => setD(() => query = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('Ningún grupo coincide'))
+                        : ListView(
+                            children: [
+                              for (final g in shown)
+                                CheckboxListTile(
+                                  dense: true,
+                                  value: tmp.contains(g.id),
+                                  title: Text(g.name),
+                                  subtitle: g.telegramChatId.isEmpty
+                                      ? const Text('Sin canal de Telegram')
+                                      : null,
+                                  onChanged: (on) => setD(
+                                    () => on == true
+                                        ? tmp.add(g.id)
+                                        : tmp.remove(g.id),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text('Aceptar (${tmp.length})'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (accepted == true && mounted) {
+      setState(() {
+        current
+          ..clear()
+          ..addAll(tmp);
+      });
+    }
+  }
+
+  Future<void> _send(PendingEntry e) async {
+    final ids = _sel[e.id] ?? {};
+    final groups = _groups.where((g) => ids.contains(g.id)).toList();
+    if (groups.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Enviar a estos grupos?'),
+        content: Text(groups.map((g) => g.name).join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final fwd = TelegramForwarder(token);
+      final results = <String, bool>{};
+      for (final g in groups) {
+        if (g.telegramChatId.isEmpty) {
+          results[g.name] = false;
+          continue;
+        }
+        final r = await fwd.copy(
+          fromChatId: e.item.chatId,
+          messageId: e.item.messageId,
+          destination: g.telegramChatId,
+        );
+        results[g.name] = r.ok;
+      }
+      final label = e.item.text.isNotEmpty ? e.item.text : e.item.fileLabel;
+      await HistoryRepository().add(
+        text: label,
+        author: widget.author,
+        results: results,
+      );
+      final failed = results.entries
+          .where((x) => !x.value)
+          .map((x) => x.key)
+          .toList();
+      if (failed.isEmpty) {
+        await _repo.delete(e.id);
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id != e.id) x,
+            ];
+            _sel.remove(e.id);
+          });
+        }
+        _toast('Enviado a ${results.length} grupos');
+      } else {
+        _toast('Fallaron: ${failed.join(", ")}. Sigue en pendientes.');
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _blockedCard(InboxItem i) {
+    return Card(
+      child: ListTile(
+        title: Text('Remitente no autorizado: ${i.senderName}'),
+        subtitle: Text('ID ${i.senderId}'),
+        trailing: widget.isMaster
+            ? TextButton(
+                onPressed: () => _authorize(i.senderId),
+                child: const Text('Autorizar'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _card(PendingEntry e) {
+    final i = e.item;
+    final sel = _sel[e.id] ??= {};
+    final chosen = [
+      for (final g in _groups)
+        if (sel.contains(g.id)) g,
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _pickGroups(e),
+                  icon: const Icon(Icons.arrow_drop_down),
+                  label: const Text('Elegir grupo'),
+                ),
+              ],
+            ),
+            if (i.text.isNotEmpty) Text(i.text),
+            const SizedBox(height: 4),
+            Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            if (!_shown.contains(e.id))
+              Row(
+                children: [
+                  Text(
+                    sel.isEmpty
+                        ? 'Sin propuesta'
+                        : '${sel.length} grupos seleccionados',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _shown.add(e.id)),
+                    child: const Text('Mostrar grupos'),
+                  ),
+                ],
+              )
+            else if (chosen.isEmpty)
+              const Text(
+                'Sin propuesta. Usa "Elegir grupo" para escoger destino.',
+                style: TextStyle(fontSize: 12),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final g in chosen)
+                    InputChip(
+                      label: Text(
+                        g.telegramChatId.isEmpty
+                            ? '${g.name} (sin canal)'
+                            : g.name,
+                      ),
+                      onDeleted: _busy
+                          ? null
+                          : () => setState(() => sel.remove(g.id)),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: _busy || sel.isEmpty ? null : () => _send(e),
+                  child: Text('Enviar (${sel.length})'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy ? null : () => _discard(e),
+                  child: const Text('Descartar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = _entries.isEmpty && _blocked.isEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pendientes'),
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Text(_error!))
+          : empty
+          ? const Center(child: Text('No hay mensajes pendientes.'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  '${_entries.length} de $pendingMax pendientes · '
+                  'caducan a los $pendingDays días',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_waiting > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Lleno: $_waiting mensajes esperan en Telegram '
+                      '(se pierden a las 24 h). Envía o descarta alguno.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                for (final i in _blocked) _blockedCard(i),
+                for (final e in _entries) _card(e),
+              ],
+            ),
+    );
+  }
+}
+
+===== lib\features\inbox\inbox_item.dart =====
+// lib/features/inbox/inbox_item.dart
+
+class InboxItem {
+  const InboxItem({
+    required this.updateId,
+    required this.chatId,
+    required this.messageId,
+    required this.senderId,
+    required this.senderName,
+    required this.text,
+    required this.fileLabel,
+  });
+
+  final int updateId;
+  final int chatId;
+  final int messageId;
+  final int senderId;
+  final String senderName;
+  final String text;
+  final String fileLabel;
+
+  /// Devuelve null si no es un mensaje privado.
+  static InboxItem? fromUpdate(Map<String, dynamic> u) {
+    final m = u['message'];
+    if (m is! Map) return null;
+    final chat = m['chat'];
+    final from = m['from'];
+    if (chat is! Map || chat['type'] != 'private' || from is! Map) return null;
+    var file = '';
+    final doc = m['document'];
+    if (doc is Map) file = (doc['file_name'] as String?) ?? 'Archivo';
+    if (m['photo'] is List) file = 'Imagen';
+    return InboxItem(
+      updateId: (u['update_id'] as num).toInt(),
+      chatId: (chat['id'] as num).toInt(),
+      messageId: (m['message_id'] as num).toInt(),
+      senderId: (from['id'] as num).toInt(),
+      senderName: (from['first_name'] as String?) ?? '',
+      text: ((m['caption'] ?? m['text']) as String?) ?? '',
+      fileLabel: file,
+    );
+  }
+}
+
+===== lib\features\groups\group_model.dart =====
+// lib/features/groups/group_model.dart
+import 'group_renames.dart';
+
+class Group {
+  const Group({
+    required this.id,
+    required this.name,
+    this.areas = const [],
+    this.centers = const [],
+    this.categories = const [],
+    this.links = const [],
+    this.telegramChatId = '',
+    this.inviteLink = '',
+    this.legacy = false,
+  });
+
+  final String id;
+  final String name;
+
+  /// Ámbito: Hospitalaria o Primaria (vacío = cualquiera).
+  final List<String> areas;
+
+  /// Centros del censo AGS Sur (vacío = cualquiera).
+  final List<String> centers;
+
+  /// Categorías del censo, principal o secundaria (vacío = cualquiera).
+  final List<String> categories;
+
+  /// Vinculaciones del censo: FIJO, INTERINO, DESEMPLEADO... (vacío = cualquiera).
+  final List<String> links;
+
+  /// ID del canal de Telegram (ej: -1001234567890 o @micanal)
+  final String telegramChatId;
+
+  /// Enlace de invitación del canal (ej: https://t.me/+abc...)
+  final String inviteLink;
+
+  /// Guardado con el formato antiguo: no recibe a nadie hasta guardarlo de nuevo.
+  final bool legacy;
+
+  /// Sin filtros: incluye a todos los afiliados activos.
+  bool get coversAll =>
+      !legacy &&
+      areas.isEmpty &&
+      centers.isEmpty &&
+      categories.isEmpty &&
+      links.isEmpty;
+
+  factory Group.fromJson(String id, Map<String, dynamic> json) {
+    List<String> strings(dynamic v) =>
+        v is List ? v.whereType<String>().toList() : <String>[];
+    final old =
+        json.containsKey('criteria') &&
+        !json.containsKey('categories') &&
+        !json.containsKey('centers');
+    return Group(
+      id: id,
+      name: (json['name'] as String?) ?? '(sin nombre)',
+      areas: strings(json['areas']),
+      centers: strings(json['centers']),
+      categories: renameCategories(strings(json['categories'])),
+      links: strings(json['links']),
+      telegramChatId: (json['telegramChatId'] as String?) ?? '',
+      inviteLink: (json['inviteLink'] as String?) ?? '',
+      legacy: old,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'areas': areas,
+    'centers': centers,
+    'categories': categories,
+    'links': links,
+    'telegramChatId': telegramChatId,
+    'inviteLink': inviteLink,
+  };
+}

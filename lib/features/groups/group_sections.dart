@@ -106,8 +106,6 @@ const List<GroupSection> groupSections = [
       'Epidemiólogo/a Atención Primaria',
       'Farmacéutico Atención Primaria',
       'Tecnico/a Superior en Nutricion y Control de Alimentos',
-      'Médico/a de Familia en Unidades de Urgencia Hospitalaria / Servicios de Cuidados Críticos y Urgencias (SCCU)',
-      'Veterinario/a',
     ],
   ),
   GroupSection(
@@ -200,6 +198,12 @@ const List<GroupSection> groupSections = [
       'Personal Lavandería - Planchado',
       'Peón',
       'Pinche',
+    ],
+  ),
+  GroupSection(
+    title: 'Grupo A4',
+    groupNames: [
+      'Veterinario/a',
     ],
   ),
 ];
