@@ -1,4 +1,4 @@
-﻿// lib/features/census/census_page.dart
+// lib/features/census/census_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -94,7 +94,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: s.loading
                 ? const CircularProgressIndicator()
                 : loaded
@@ -105,7 +105,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                         controller: _ctrl,
                         onChanged: (v) => setState(() => _query = v),
                         decoration: InputDecoration(
-                          hintText: 'Buscar por nombre, apellidos o DNI',
+                          hintText: 'Buscar por nombre, apellidos o DNI', isDense: true,
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: _query.isEmpty
                               ? null
@@ -124,7 +124,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
                       CensusFilterBar(
                         people: s.people,
                         filters: _filters,
@@ -141,7 +141,7 @@ class _CensusPageState extends ConsumerState<CensusPage> {
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
-                          CensusSortMenu(
+                          if (hasActiveFilters(_filters)) TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact), onPressed: () => setState(() => _filters = {}), child: const Text('Borrar filtros')), CensusSortMenu(
                             value: _sort,
                             onChanged: (v) => setState(() => _sort = v),
                           ),

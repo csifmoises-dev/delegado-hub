@@ -146,6 +146,30 @@ Future<List<String>> bajaPersonaProxy(
   return _avisos(json);
 }
 
+/// Lee la pestaña DESAFILIADOS del censo AGS Sur.
+Future<List<List<Object?>>> fetchDesafRowsProxy(String sheetId) async {
+  final json = await _call({'action': 'readDesaf', 'sheetId': sheetId});
+  final values = (json['values'] as List?) ?? [];
+  return [for (final r in values) List<Object?>.from(r as List)];
+}
+
+/// Recupera a un desafiliado. El centro vacío conserva el que tenía.
+Future<List<String>> recuperarPersonaProxy(
+  String sheetId,
+  String phone,
+  String name,
+  String centro,
+) async {
+  final json = await _call({
+    'action': 'recuperar',
+    'sheetId': sheetId,
+    'tel': phone,
+    'name': name,
+    'centro': centro,
+  });
+  return _avisos(json);
+}
+
 List<String> _avisos(Map<String, dynamic> json) {
   final avisos = (json['avisos'] as List?) ?? [];
   return [for (final a in avisos) '$a'];

@@ -40,17 +40,11 @@ class CensusFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: 6,
+      runSpacing: 0,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final f in filterFields) _button(context, f.$1, f.$2),
-        if (hasActiveFilters(filters))
-          TextButton.icon(
-            onPressed: () => onChanged({}),
-            icon: const Icon(Icons.filter_alt_off),
-            label: const Text('Borrar filtros'),
-          ),
       ],
     );
   }
@@ -58,17 +52,14 @@ class CensusFilterBar extends StatelessWidget {
   Widget _button(BuildContext context, String key, String label) {
     final n = (filters[key] ?? {}).length;
     final text = n > 0 ? '$label ($n)' : label;
-    final icon = Icon(n > 0 ? Icons.filter_alt : Icons.filter_alt_outlined);
     return n > 0
-        ? FilledButton.tonalIcon(
-            onPressed: () => _pick(context, key, label),
-            icon: icon,
-            label: Text(text),
+        ? FilledButton.tonal(
+            onPressed: () => _pick(context, key, label), style: const ButtonStyle(visualDensity: VisualDensity.compact, padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10))),
+            child: Text(text),
           )
-        : OutlinedButton.icon(
-            onPressed: () => _pick(context, key, label),
-            icon: icon,
-            label: Text(text),
+        : OutlinedButton(
+            onPressed: () => _pick(context, key, label), style: const ButtonStyle(visualDensity: VisualDensity.compact, padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10))),
+            child: Text(text),
           );
   }
 }

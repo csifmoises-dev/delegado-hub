@@ -1,0 +1,992 @@
+===== lib\features\census\census_hub_page.dart =====
+// lib/features/census/census_hub_page.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_page.dart';
+import 'census_source.dart';
+
+class CensusHubPage extends StatelessWidget {
+  const CensusHubPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Censo')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(20),
+            children: [
+              for (final s in censusSources) ...[
+                _CensusButton(source: s),
+                const SizedBox(height: 16),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CensusButton extends StatelessWidget {
+  const _CensusButton({required this.source});
+
+  final CensusSource source;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.25)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => CensusPage(source: source))),
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: cs.primary,
+                foregroundColor: cs.onPrimary,
+                child: Icon(source.icon, size: 28),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      source.title,
+                      style: text.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(source.subtitle, style: text.bodySmall),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: cs.primary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+===== lib\features\census\census_page.dart =====
+// lib/features/census/census_page.dart
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_filter_bar.dart';
+import 'census_filters.dart';
+import 'census_form_page.dart';
+import 'census_new_page.dart';
+import 'census_pdf.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_sort.dart';
+import 'census_sort_menu.dart';
+import 'census_source.dart';
+import 'census_tile.dart';
+
+class CensusPage extends ConsumerStatefulWidget {
+  const CensusPage({super.key, required this.source});
+
+  final CensusSource source;
+
+  @override
+  ConsumerState<CensusPage> createState() => _CensusPageState();
+}
+
+class _CensusPageState extends ConsumerState<CensusPage> {
+  final _ctrl = TextEditingController();
+  String _query = '';
+  CensusFilters _filters = {};
+  String _sort = CensusKeys.name;
+
+  bool get _isAgsSur => widget.source.sheetId == censusSources.first.sheetId;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(censusProviderFor(widget.source).notifier).autoLoad(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _exportPdf(List<CensusPerson> people) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await exportCensusPdf(widget.source.title, people);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo crear el PDF: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final provider = censusProviderFor(widget.source);
+    final s = ref.watch(provider);
+    final notifier = ref.read(provider.notifier);
+    final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
+    final results = sortPeople(applyFilters(s.people, _query, _filters), _sort);
+    final loaded = s.people.isNotEmpty;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.source.title),
+        actions: [
+          IconButton(
+            tooltip: filtering
+                ? 'Listado PDF (${results.length} resultados)'
+                : 'Listado PDF (todo el censo)',
+            icon: const Icon(Icons.picture_as_pdf),
+            onPressed: loaded ? () => _exportPdf(results) : null,
+          ),
+        ],
+      ),
+      floatingActionButton: (_isAgsSur && loaded)
+          ? FloatingActionButton.extended(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => CensusNewPage(source: widget.source),
+                ),
+              ),
+              icon: const Icon(Icons.person_add),
+              label: const Text('Nuevo afiliado'),
+            )
+          : null,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: s.loading
+                ? const CircularProgressIndicator()
+                : loaded
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _ctrl,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: 'Buscar por nombre, apellidos o DNI',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () {
+                                    _ctrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(30),
+                            borderSide: BorderSide(color: cs.primary),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      CensusFilterBar(
+                        people: s.people,
+                        filters: _filters,
+                        onChanged: (f) => setState(() => _filters = f),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              filtering
+                                  ? '${results.length} de ${s.people.length} afiliados'
+                                  : '${s.people.length} afiliados',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          CensusSortMenu(
+                            value: _sort,
+                            onChanged: (v) => setState(() => _sort = v),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: results.isEmpty
+                            ? const Center(child: Text('Sin resultados'))
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 80),
+                                itemCount: results.length,
+                                itemBuilder: (_, i) => CensusTile(
+                                  person: results[i],
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => CensusFormPage(
+                                        person: results[i],
+                                        source: widget.source,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.groups, size: 72, color: cs.primary),
+                      const SizedBox(height: 12),
+                      const Text('Carga el censo desde Google Drive'),
+                      if (s.error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          s.error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: cs.error),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: notifier.loadFromGoogle,
+                        icon: const Icon(Icons.cloud_download),
+                        label: const Text('Cargar desde Drive'),
+                      ),
+                      TextButton(
+                        onPressed: notifier.pickAndLoad,
+                        child: const Text('O cargar desde archivo'),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+===== lib\features\census\census_filter_bar.dart =====
+// lib/features/census/census_filter_bar.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_filters.dart';
+import 'census_options.dart';
+import 'census_person.dart';
+import 'census_search.dart';
+
+class CensusFilterBar extends StatelessWidget {
+  const CensusFilterBar({
+    super.key,
+    required this.people,
+    required this.filters,
+    required this.onChanged,
+  });
+
+  final List<CensusPerson> people;
+  final CensusFilters filters;
+  final ValueChanged<CensusFilters> onChanged;
+
+  Future<void> _pick(BuildContext context, String key, String label) async {
+    final options = key == CensusKeys.status
+        ? ['ACTIVO', 'BAJA']
+        : [
+            if (people.any((p) => p.get(key).trim().isEmpty)) '',
+            ...optionsFor(people, key),
+          ];
+    final result = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _PickDialog(
+        label: label,
+        options: options,
+        selected: filters[key] ?? {},
+      ),
+    );
+    if (result == null) return;
+    onChanged({...filters, key: result});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final f in filterFields) _button(context, f.$1, f.$2),
+        if (hasActiveFilters(filters))
+          TextButton.icon(
+            onPressed: () => onChanged({}),
+            icon: const Icon(Icons.filter_alt_off),
+            label: const Text('Borrar filtros'),
+          ),
+      ],
+    );
+  }
+
+  Widget _button(BuildContext context, String key, String label) {
+    final n = (filters[key] ?? {}).length;
+    final text = n > 0 ? '$label ($n)' : label;
+    final icon = Icon(n > 0 ? Icons.filter_alt : Icons.filter_alt_outlined);
+    return n > 0
+        ? FilledButton.tonalIcon(
+            onPressed: () => _pick(context, key, label),
+            icon: icon,
+            label: Text(text),
+          )
+        : OutlinedButton.icon(
+            onPressed: () => _pick(context, key, label),
+            icon: icon,
+            label: Text(text),
+          );
+  }
+}
+
+class _PickDialog extends StatefulWidget {
+  const _PickDialog({
+    required this.label,
+    required this.options,
+    required this.selected,
+  });
+
+  final String label;
+  final List<String> options;
+  final Set<String> selected;
+
+  @override
+  State<_PickDialog> createState() => _PickDialogState();
+}
+
+class _PickDialogState extends State<_PickDialog> {
+  late final Set<String> _sel = {...widget.selected};
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  String _text(String o) => o.isEmpty ? '(sin indicar)' : o;
+
+  List<String> get _visible {
+    final tokens = foldText(_query)
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return widget.options;
+    return widget.options.where((o) {
+      final hay = foldText(_text(o));
+      return tokens.every(hay.contains);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    final desktop = MediaQuery.of(context).size.width > 600;
+    return AlertDialog(
+      title: Text(widget.label),
+      content: SizedBox(
+        width: 380,
+        height: 460,
+        child: Column(
+          children: [
+            TextField(
+              controller: _search,
+              autofocus: desktop,
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: 'Buscar ${widget.label.toLowerCase()}...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.start,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: visible.isEmpty
+                        ? null
+                        : () => setState(() => _sel.addAll(visible)),
+                    icon: const Icon(Icons.done_all),
+                    label: Text('Marcar todos (${visible.length})'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _sel.removeAll(visible)),
+                    child: const Text('Quitar todos'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: visible.isEmpty
+                  ? const Center(child: Text('Sin resultados'))
+                  : ListView.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (_, i) {
+                        final o = visible[i];
+                        return CheckboxListTile(
+                          dense: true,
+                          value: _sel.contains(o),
+                          title: Text(_text(o)),
+                          onChanged: (v) => setState(() {
+                            if (v == true) {
+                              _sel.add(o);
+                            } else {
+                              _sel.remove(o);
+                            }
+                          }),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, <String>{}),
+          child: const Text('Limpiar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _sel),
+          child: Text('Aplicar (${_sel.length})'),
+        ),
+      ],
+    );
+  }
+}
+===== lib\features\census\census_search.dart =====
+import 'census_person.dart';
+
+const _accents = {
+  'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a',
+  'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e',
+  'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i',
+  'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o',
+  'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
+  'ñ': 'n',
+};
+
+String foldText(String s) {
+  final b = StringBuffer();
+  for (final c in s.toLowerCase().trim().split('')) {
+    b.write(_accents[c] ?? c);
+  }
+  return b.toString();
+}
+
+List<CensusPerson> searchCensus(
+  List<CensusPerson> all,
+  String query, {
+  int limit = 50,
+}) {
+  final tokens = foldText(query)
+      .split(RegExp(r'[\s,]+'))
+      .where((t) => t.isNotEmpty)
+      .toList();
+  if (tokens.isEmpty) return [];
+  final found = all.where((p) {
+    final hay = '${foldText(p.name)} ${foldText(p.dni)}';
+    return tokens.every(hay.contains);
+  });
+  return found.take(limit).toList();
+}
+
+===== lib\features\census\census_filters.dart =====
+// lib/features/census/census_filters.dart
+import 'census_person.dart';
+import 'census_search.dart';
+
+const filterFields = <(String, String)>[
+  (CensusKeys.category, 'Categoría'),
+  (CensusKeys.link, 'Vinculación'),
+  (CensusKeys.center, 'Centro'),
+  (CensusKeys.service, 'Servicio'),
+  (CensusKeys.status, 'Estado'),
+];
+
+typedef CensusFilters = Map<String, Set<String>>;
+
+bool hasActiveFilters(CensusFilters f) => f.values.any((s) => s.isNotEmpty);
+
+String filterValueOf(CensusPerson p, String key) {
+  if (key == CensusKeys.status) return p.isActive ? 'ACTIVO' : 'BAJA';
+  return p.get(key).trim();
+}
+
+List<CensusPerson> applyFilters(
+  List<CensusPerson> all,
+  String query,
+  CensusFilters filters,
+) {
+  final tokens = foldText(query)
+      .split(RegExp(r'[\s,]+'))
+      .where((t) => t.isNotEmpty)
+      .toList();
+  return all.where((p) {
+    for (final e in filters.entries) {
+      if (e.value.isEmpty) continue;
+      if (!e.value.contains(filterValueOf(p, e.key))) return false;
+    }
+    if (tokens.isEmpty) return true;
+    final hay = '${foldText(p.name)} ${foldText(p.dni)}';
+    return tokens.every(hay.contains);
+  }).toList();
+}
+===== lib\features\census\census_google.dart =====
+// lib/features/census/census_google.dart
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:googleapis/sheets/v4.dart';
+import 'package:googleapis_auth/googleapis_auth.dart';
+
+import 'census_person.dart';
+import 'census_proxy.dart';
+import 'census_search.dart';
+import 'google_client.dart';
+
+export 'google_client.dart' show hasGoogleSession, signOutGoogle;
+
+Future<T> _withClient<T>(
+  Future<T> Function(AuthClient) job, {
+  bool resetOnError = true,
+}) async {
+  Future<T> once() async {
+    final c = await googleClient();
+    try {
+      return await job(c);
+    } finally {
+      c.close();
+    }
+  }
+
+  try {
+    return await once();
+  } on StateError {
+    rethrow;
+  } catch (e) {
+    final authFailed =
+        e is AccessDeniedException || '$e'.contains('invalid_grant');
+    if (!authFailed || !resetOnError || !await hasGoogleSession()) rethrow;
+    await signOutGoogle();
+    return once();
+  }
+}
+
+Future<List<List<Object?>>> fetchCensusRows(
+  String sheetId, {
+  bool background = false,
+}) async {
+  try {
+    return await fetchRowsProxy(sheetId);
+  } catch (_) {
+    if (kIsWeb) rethrow;
+  }
+  return _withClient((c) async {
+    final r = await SheetsApi(c).spreadsheets.values.get(sheetId, 'A:Z');
+    return r.values ?? [];
+  }, resetOnError: !background);
+}
+
+Future<void> _writeDirect(String sheetId, Map<String, String> cells) {
+  return _withClient((c) async {
+    await SheetsApi(c).spreadsheets.values.batchUpdate(
+      BatchUpdateValuesRequest(
+        valueInputOption: 'RAW',
+        data: [
+          for (final e in cells.entries)
+            ValueRange(
+              range: e.key,
+              values: [
+                [e.value],
+              ],
+            ),
+        ],
+      ),
+      sheetId,
+    );
+  });
+}
+
+/// Guarda la ficha y devuelve los avisos (duplicados, bajas, fallos de contactos).
+Future<List<String>> saveCensusRow(
+  String sheetId,
+  CensusPerson p,
+  Map<String, String> changes,
+) async {
+  final rows = await fetchCensusRows(sheetId);
+  final h = rows.indexWhere((r) => r.any((x) => foldText('$x') == 'dni'));
+  if (h < 0) throw StateError('No encuentro la cabecera del censo');
+  final cols = <String, int>{};
+  for (var j = 0; j < rows[h].length; j++) {
+    cols[foldText('${rows[h][j]}').toUpperCase()] = j;
+  }
+  final dniCol = cols[CensusKeys.dni] ?? 0;
+  String dniAt(int i) => i < rows.length && dniCol < rows[i].length
+      ? '${rows[i][dniCol]}'.trim()
+      : '';
+  var target = (p.row > h && dniAt(p.row) == p.dni) ? p.row : -1;
+  if (target < 0 && p.dni.isNotEmpty) {
+    for (var i = h + 1; i < rows.length; i++) {
+      if (dniAt(i) == p.dni) {
+        target = i;
+        break;
+      }
+    }
+  }
+  if (target < 0) {
+    throw StateError('No encuentro a esta persona en la hoja. Recarga.');
+  }
+  final cells = <String, String>{};
+  changes.forEach((key, value) {
+    final j = cols[key];
+    if (j == null) return;
+    cells['${String.fromCharCode(65 + j)}${target + 1}'] = value;
+  });
+  if (cells.isEmpty) throw StateError('Las columnas no existen en la hoja');
+
+  try {
+    return await writeCellsProxy(sheetId, cells);
+  } catch (_) {
+    if (kIsWeb) rethrow;
+  }
+  await _writeDirect(sheetId, cells);
+  return const [
+    'Guardado, pero NO se ha pasado a contactos (no hay conexión con el script).',
+  ];
+}
+
+===== lib\features\census\census_sheet_reader.dart =====
+// lib/features/census/census_sheet_reader.dart
+import 'package:googleapis/sheets/v4.dart';
+import 'package:googleapis_auth/auth_io.dart';
+import 'census_config.dart';
+
+/// Lee la hoja y devuelve una lista de filas {cabecera: valor}.
+Future<List<Map<String, String>>> readCensusRows(AuthClient client) async {
+  final api = SheetsApi(client);
+  final res = await api.spreadsheets.values.get(CensusConfig.sheetId, 'A:M');
+  final rows = res.values ?? [];
+  if (rows.isEmpty) return [];
+  final headers = rows.first.map((e) => e.toString().trim()).toList();
+  return [
+    for (final r in rows.skip(1))
+      {
+        for (var i = 0; i < headers.length; i++)
+          headers[i]: i < r.length ? r[i].toString() : '',
+      },
+  ];
+}
+
+===== lib\features\census\census_reader.dart =====
+import 'dart:typed_data';
+
+import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
+
+import 'census_person.dart';
+import 'census_search.dart';
+
+String _cell(dynamic v) {
+  if (v == null) return '';
+  if (v is double && v == v.truncateToDouble()) return v.toInt().toString();
+  return v.toString().trim();
+}
+
+List<CensusPerson> readCensus(Uint8List bytes) {
+  final decoder = SpreadsheetDecoder.decodeBytes(bytes);
+  return censusFromRows(decoder.tables.values.first.rows);
+}
+
+List<CensusPerson> censusFromRows(List<List<dynamic>> rows) {
+  final h = rows.indexWhere(
+    (r) => r.any((c) => c != null && foldText('$c') == 'dni'),
+  );
+  if (h < 0) throw const FormatException('No encuentro la columna DNI');
+  final headers = [
+    for (final c in rows[h]) foldText(_cell(c)).toUpperCase(),
+  ];
+  final out = <CensusPerson>[];
+  for (var i = h + 1; i < rows.length; i++) {
+    final values = <String, String>{};
+    for (var j = 0; j < headers.length && j < rows[i].length; j++) {
+      if (headers[j].isEmpty) continue;
+      values[headers[j]] = _cell(rows[i][j]);
+    }
+    final noDni = (values[CensusKeys.dni] ?? '').isEmpty;
+    final noName = (values[CensusKeys.name] ?? '').isEmpty;
+    if (noDni && noName) continue;
+    out.add(CensusPerson(row: i, values: values));
+  }
+  return out;
+}
+
+===== lib\features\census\census_source.dart =====
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/security/google_config.dart';
+
+class CensusSource {
+  const CensusSource({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.sheetId,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final String sheetId;
+}
+
+// Para añadir un censo: copia un bloque, cambia título, icono e ID de la hoja.
+// El ID es el texto entre /d/ y /edit del enlace de Drive.
+const censusSources = <CensusSource>[
+  CensusSource(
+    title: 'CENSO AGS SUR DE SEVILLA',
+    subtitle: 'Afiliados del Área de Gestión Sanitaria Sur',
+    icon: Icons.local_hospital,
+    sheetId: censusSheetId,
+  ),
+  CensusSource(
+    title: 'CENSO GENERAL CSIF SEVILLA',
+    subtitle: 'Afiliados de CSIF en toda la provincia',
+    icon: Icons.public,
+    sheetId: censusGeneralSheetId,
+  ),
+];
+
+===== lib\features\census\census_person.dart =====
+// lib/features/census/census_person.dart
+abstract final class CensusKeys {
+  static const dni = 'DNI';
+  static const name = 'NOMBRE COMPLETO';
+  static const category = 'CATEGORIA';
+  static const categoryExtra = 'CATEGORIAS SECUNDARIAS';
+  static const link = 'VINCULACION';
+  static const center = 'CENTRO TRABAJO';
+  static const service = 'SERVICIO';
+  static const phone = 'TELEFONO';
+  static const email = 'EMAIL';
+  static const status = 'ESTADO';
+  static const bajaDate = 'FECHA BAJA';
+  static const bajaReason = 'MOTIVO BAJA';
+  static const altaDate = 'FECHA ALTA';
+  static const modified = 'ULTIMA MODIFICACION';
+}
+
+/// "A; B; C" -> [A, B, C] (sin vacíos ni repetidos, ignora mayúsculas).
+List<String> splitCategories(String raw) {
+  final seen = <String>{};
+  final out = <String>[];
+  for (final p in raw.split(';')) {
+    final t = p.trim();
+    if (t.isNotEmpty && seen.add(t.toLowerCase())) out.add(t);
+  }
+  return out;
+}
+
+/// Une categorías en el formato de la hoja: ordenadas y separadas por "; ".
+String joinCategories(Iterable<String> values) {
+  final list = splitCategories(values.join(';'));
+  list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return list.join('; ');
+}
+
+class CensusPerson {
+  CensusPerson({required this.row, required this.values});
+
+  final int row;
+  final Map<String, String> values;
+
+  String get(String key) => values[key] ?? '';
+  String get dni => get(CensusKeys.dni);
+  String get name => get(CensusKeys.name);
+  String get phone => get(CensusKeys.phone);
+  String get email => get(CensusKeys.email);
+  String get status => get(CensusKeys.status);
+  bool get isActive => status.toUpperCase() != 'BAJA';
+
+  /// Categorías secundarias de la ficha.
+  List<String> get secondary => splitCategories(get(CensusKeys.categoryExtra));
+
+  /// Principal + secundarias, sin repetir.
+  List<String> get allCategories =>
+      splitCategories([get(CensusKeys.category), ...secondary].join(';'));
+
+  /// La hoja tiene la columna de categorías secundarias.
+  bool get hasExtraColumn => values.containsKey(CensusKeys.categoryExtra);
+}
+===== lib\features\census\census_tile.dart =====
+// lib/features/census/census_tile.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_person.dart';
+import 'census_quick_actions.dart';
+
+class CensusTile extends StatelessWidget {
+  const CensusTile({super.key, required this.person, required this.onTap});
+
+  final CensusPerson person;
+  final VoidCallback onTap;
+
+  String get _initials {
+    final parts = person.name
+        .split(RegExp(r'[\s,]+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    final second = parts.length > 1 ? parts[1][0] : '';
+    return (parts[0][0] + second).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final contact = [
+      person.dni,
+      person.phone,
+      person.email,
+    ].where((e) => e.isNotEmpty).join('  ·  ');
+    final tags = [
+      person.get(CensusKeys.category),
+      person.get(CensusKeys.link),
+      person.get(CensusKeys.center),
+      person.get(CensusKeys.service),
+    ].where((e) => e.isNotEmpty).toList();
+
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.15)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: cs.primary,
+                    foregroundColor: cs.onPrimary,
+                    child: Text(_initials),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          person.name,
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (contact.isNotEmpty)
+                          Text(contact, style: text.bodySmall),
+                      ],
+                    ),
+                  ),
+                  if (!person.isActive)
+                    Chip(
+                      label: const Text('BAJA'),
+                      backgroundColor: cs.secondary.withValues(alpha: 0.15),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  CensusQuickActions(phone: person.phone),
+                  Icon(Icons.chevron_right, color: cs.primary),
+                ],
+              ),
+              if (tags.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final t in tags)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(t, style: text.labelMedium),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+===== lib\features\census\census_config.dart =====
+// lib/features/census/census_config.dart
+class CensusConfig {
+  static const clientId =
+      '157283236050-0ijj6m306dvvdn0hgimlggram3o4kjsu.apps.googleusercontent.com';
+  static const clientSecret = String.fromEnvironment('GOOGLE_CLIENT_SECRET');
+  static const sheetId = '1xf5LeHWboLJqBfkHiQzvDcMQjndJoU9l8UmJVgcVGO0';
+  static const scopes = ['https://www.googleapis.com/auth/spreadsheets'];
+}
+
