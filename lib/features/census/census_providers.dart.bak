@@ -77,6 +77,17 @@ class CensusNotifier extends Notifier<CensusState> {
     }
   }
 
+  Future<List<String>> recuperarPersona(CensusPerson p, String centro) async {
+    final avisos = await recuperarPersonaProxy(
+      source.sheetId,
+      p.phone,
+      p.name,
+      centro,
+    );
+    await loadFromGoogle();
+    return avisos;
+  }
+
   Future<List<String>> deletePerson(CensusPerson p) async {
     final avisos = await deletePersonProxy(
       source.sheetId,

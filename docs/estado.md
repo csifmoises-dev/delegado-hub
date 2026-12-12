@@ -177,3 +177,8 @@ Falta:
 - Corrección en Baja.gs: en FUERA_AGS se pasa el centro (ctr) a Contactos para no dejar DESEMPLEADOS.
 - Pendiente de probar: baja real con persona de prueba, recuperar en simulación y después en real (RECUPERAR_SIMULAR=false, copia de los dos censos y nueva versión del script). Decidir: las 2 bajas antiguas (VIRGEN DEL ROCIO) a la pestaña FUERA DEL AGS; las 2 personas con ESTADO vacío; protección de datos y teléfonos de desafiliados.
 - Sigue: tarea 2 (abrir imagen del pendiente), tarea 3 (botones), sincronizarAgenda, token del bot, paso 37.
+- Censo: botón 'Eliminar definitivamente' con confirmación en Activos, No activos y Desafiliados; envía eliminarTodo (borra de AGS Sur, General, DESAFILIADOS, contactos y agenda). Estado en ficha: 'Baja del AGS'. Pendiente: Desafiliado debe borrar del General, textos del diálogo de baja, quitar pestañas FUERA DEL AGS y DESAFILIADOS del General.
+
+- Censo: botón 'Eliminar definitivamente' con confirmación en Activos, No activos y Desafiliados; envía eliminarTodo (borra de AGS Sur, General, DESAFILIADOS, contactos y agenda). Estado en ficha: 'Baja del AGS'. Pendiente: Desafiliado debe borrar del General, textos del diálogo de baja, quitar pestañas FUERA DEL AGS y DESAFILIADOS del General.
+
+- Limpieza hecha: eliminadas pestaña FUERA DEL AGS (AGS Sur) y DESAFILIADOS (General). GAEL pasó al General con centro JEREZ. Hay duplicados de MOISES en DESAFILIADOS del AGS Sur (pendiente). Pendiente: moverBajasAntiguas (2 de VIRGEN DEL ROCIO).

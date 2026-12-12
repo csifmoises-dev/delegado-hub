@@ -92,6 +92,7 @@ class CensusNotifier extends Notifier<CensusState> {
     final avisos = await deletePersonProxy(
       source.sheetId,
       p.row,
+      p.dni,
       p.phone,
       p.name,
     );

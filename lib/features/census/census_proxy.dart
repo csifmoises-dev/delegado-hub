@@ -178,13 +178,15 @@ List<String> _avisos(Map<String, dynamic> json) {
 Future<List<String>> deletePersonProxy(
   String sheetId,
   int row,
+  String dni,
   String phone,
   String name,
 ) async {
   final json = await _call({
-    'action': 'delete',
+    'action': 'eliminarTodo',
     'sheetId': sheetId,
     'row': row,
+    'dni': dni,
     'tel': phone,
     'name': name,
   });

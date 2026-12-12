@@ -1,0 +1,248 @@
+===== lib\features\census\census_desaf.dart =====
+// lib/features/census/census_desaf.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_person.dart';
+import 'census_proxy.dart';
+import 'census_reader.dart';
+import 'census_search.dart';
+import 'census_source.dart';
+
+/// Personas de la pestaña DESAFILIADOS del censo AGS Sur (solo lectura).
+final desafiliadosProvider = FutureProvider<List<CensusPerson>>((ref) async {
+  final rows = await fetchDesafRowsProxy(censusSources.first.sheetId);
+  if (rows.isEmpty) return [];
+  final h = rows.indexWhere((r) => r.any((c) => foldText('$c') == 'dni'));
+  if (h < 0) return [];
+  return censusFromRows(rows);
+});
+===== lib\features\census\census_desaf_page.dart =====
+// lib/features/census/census_desaf_page.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'census_desaf.dart';
+import 'census_desaf_detail_page.dart';
+import 'census_filters.dart';
+import 'census_tile.dart';
+
+class CensusDesafPage extends ConsumerStatefulWidget {
+  const CensusDesafPage({super.key});
+
+  @override
+  ConsumerState<CensusDesafPage> createState() => _CensusDesafPageState();
+}
+
+class _CensusDesafPageState extends ConsumerState<CensusDesafPage> {
+  final _ctrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final async = ref.watch(desafiliadosProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Desafiliados'),
+        actions: [
+          IconButton(
+            tooltip: 'Recargar',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => ref.invalidate(desafiliadosProvider),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: async.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: Text(
+                  'No se pudo cargar: $e',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: cs.error),
+                ),
+              ),
+              data: (people) {
+                final results = applyFilters(people, _query, {});
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _ctrl,
+                      onChanged: (v) => setState(() => _query = v),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar por nombre, apellidos o DNI',
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () {
+                                  _ctrl.clear();
+                                  setState(() => _query = '');
+                                },
+                              ),
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(30),
+                          borderSide: BorderSide(color: cs.primary),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _query.isEmpty
+                          ? '${people.length} desafiliados'
+                          : '${results.length} de ${people.length} desafiliados',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: results.isEmpty
+                          ? const Center(child: Text('Sin resultados'))
+                          : ListView.builder(
+                              itemCount: results.length,
+                              itemBuilder: (_, i) => CensusTile(
+                                person: results[i],
+                                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CensusDesafDetailPage(person: results[i]))),
+                              ),
+                            ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+===== lib\features\census\census_tile.dart =====
+// lib/features/census/census_tile.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_person.dart';
+import 'census_quick_actions.dart';
+
+class CensusTile extends StatelessWidget {
+  const CensusTile({super.key, required this.person, required this.onTap});
+
+  final CensusPerson person;
+  final VoidCallback onTap;
+
+  String get _initials {
+    final parts = person.name
+        .split(RegExp(r'[\s,]+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    final second = parts.length > 1 ? parts[1][0] : '';
+    return (parts[0][0] + second).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final contact = [
+      person.dni,
+      person.phone,
+      person.email,
+    ].where((e) => e.isNotEmpty).join('  ·  ');
+    final tags = [
+      person.get(CensusKeys.category),
+      person.get(CensusKeys.link),
+      person.get(CensusKeys.center),
+      person.get(CensusKeys.service),
+    ].where((e) => e.isNotEmpty).toList();
+
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.15)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: cs.primary,
+                    foregroundColor: cs.onPrimary,
+                    child: Text(_initials),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          person.name,
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (contact.isNotEmpty)
+                          Text(contact, style: text.bodySmall),
+                      ],
+                    ),
+                  ),
+                  if (!person.isActive)
+                    Chip(
+                      label: const Text('BAJA'),
+                      backgroundColor: cs.secondary.withValues(alpha: 0.15),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  CensusQuickActions(phone: person.phone),
+                  Icon(Icons.chevron_right, color: cs.primary),
+                ],
+              ),
+              if (tags.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final t in tags)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(t, style: text.labelMedium),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

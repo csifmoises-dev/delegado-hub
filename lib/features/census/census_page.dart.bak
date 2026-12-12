@@ -23,7 +23,7 @@ class CensusPage extends ConsumerStatefulWidget {
   ConsumerState<CensusPage> createState() => _CensusPageState();
 }
 
-class _CensusPageState extends ConsumerState<CensusPage>
+class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProviderStateMixin {
   final _ctrl = TextEditingController();
   late final TabController _tabs = TabController(length: 2, vsync: this);
   String _query = '';
@@ -84,7 +84,7 @@ class _CensusPageState extends ConsumerState<CensusPage>
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
           labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-          tabs: const [Tab(text: 'Activos'), Tab(text: 'De baja')],
+          tabs: const [Tab(text: 'Activos en AGS'), Tab(text: 'Fuera de AGS')],
         ),
         actions: [
           IconButton(

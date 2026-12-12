@@ -111,6 +111,57 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
     }
   }
 
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar definitivamente'),
+        content: Text(
+          '¿Eliminar definitivamente a ${widget.person.name}?\n\n'
+          'Se borra de TODO: AGS Sur, censo general, desafiliados, '
+          'contactos y agenda. No se puede deshacer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar definitivamente'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(_ags).notifier);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.deletePerson(widget.person);
+      ref.read(censusProviderFor(_gen).notifier).loadFromGoogle();
+      ref.invalidate(desafiliadosProvider);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            avisos.isEmpty ? 'Eliminado' : 'Eliminado. ${avisos.join(' ')}',
+          ),
+        ),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'No se pudo eliminar: $e';
+      });
+    }
+  }
+
   Widget _row(String label, String value) {
     if (value.trim().isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -166,6 +217,14 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(_error!, style: TextStyle(color: cs.error)),
                 ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _delete,
+                  icon: const Icon(Icons.delete_forever),
+                  label: const Text('Eliminar definitivamente'),
+                ),
+              ),
               FilledButton.icon(
                 onPressed: _busy ? null : _recover,
                 icon: _busy

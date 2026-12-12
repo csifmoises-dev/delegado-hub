@@ -170,11 +170,11 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar del censo'),
+        title: const Text('Eliminar definitivamente'),
         content: Text(
-          '¿Eliminar a ${widget.person.name}?\n\n'
-          'Se borra del censo y también de contactos y de la agenda. '
-          'No se puede deshacer desde la app.',
+          '¿Eliminar definitivamente a ${widget.person.name}?\n\n'
+          'Se borra de TODO: AGS Sur, censo general, desafiliados, contactos y agenda. '
+          'No se puede deshacer.',
         ),
         actions: [
           TextButton(
@@ -183,7 +183,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar'),
+            child: const Text('Eliminar definitivamente'),
           ),
         ],
       ),
@@ -198,6 +198,9 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     });
     try {
       final avisos = await notifier.deletePerson(widget.person);
+      if (ref.read(censusProviderFor(censusSources.last)).people.isNotEmpty) {
+        ref.read(censusProviderFor(censusSources.last).notifier).loadFromGoogle();
+      }
       messenger.showSnackBar(
         SnackBar(
           content: Text(
@@ -500,10 +503,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                 children: [
                   CensusOptionField(
                     label: 'Estado',
-                    value: _sel[CensusKeys.status]!,
-                    options: const ['ACTIVO', 'BAJA'],
+                    value: _sel[CensusKeys.status] == 'BAJA' ? 'Baja del AGS' : _sel[CensusKeys.status]!,
+                    options: const ['ACTIVO', 'Baja del AGS'],
                     allowNew: false,
-                    onChanged: _setStatus,
+                    onChanged: (v) => _setStatus(v == 'Baja del AGS' ? 'BAJA' : v),
                   ),
                   if (isBaja && widget.person.get(CensusKeys.status) == 'BAJA') _opt('Motivo de baja', CensusKeys.bajaReason),
                   if (isBaja) Text(widget.person.get(CensusKeys.status) == 'BAJA' ? 'Fecha de baja: $_bajaDate' : 'Al guardar elegirás el tipo de baja.'),
@@ -520,7 +523,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                   child: OutlinedButton.icon(
                     onPressed: _saving ? null : _delete,
                     icon: const Icon(Icons.delete_outline),
-                    label: const Text('Eliminar del censo'),
+                    label: const Text('Eliminar definitivamente'),
                   ),
                 ),
               if (_error != null)
