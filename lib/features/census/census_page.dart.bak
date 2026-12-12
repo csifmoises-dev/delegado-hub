@@ -124,7 +124,7 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
                         controller: _ctrl,
                         onChanged: (v) => setState(() => _query = v),
                         decoration: InputDecoration(
-                          hintText: 'Buscar por nombre, apellidos o DNI', isDense: true,
+                          hintText: 'Buscar por nombre, DNI o teléfono', isDense: true,
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: _query.isEmpty
                               ? null

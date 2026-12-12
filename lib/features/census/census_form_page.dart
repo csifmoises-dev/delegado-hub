@@ -58,6 +58,8 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   };
   late List<String> _extra = [...widget.person.secondary];
   late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
+  String _tipoBaja = '';
+  String _bajaCentro = '';
   Map<String, List<String>> _saved = {};
   bool _saving = false;
   String? _error;
@@ -130,6 +132,81 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     });
   }
 
+  static const _tipos = {
+    'Fin de contrato': 'FIN_CONTRATO',
+    'Fuera del AGS': 'FUERA_AGS',
+    'Jubilado': 'JUBILADO',
+    'Desafiliado': 'DESAFILIADO',
+    'Alta en AGS Sur': 'ALTA_AGS',
+  };
+
+  bool get _yaBaja => widget.person.get(CensusKeys.status) == 'BAJA';
+
+  bool get _esJubilado =>
+      widget.person.get(CensusKeys.bajaReason).trim().toUpperCase() == 'JUBILADO' ||
+      widget.person.get(CensusKeys.center).trim().toUpperCase() == 'JUBILADOS';
+
+  String get _estadoLabel {
+    if (_esJubilado) return 'Jubilado';
+    if (_tipoBaja.isNotEmpty) {
+      return _tipos.entries.firstWhere((e) => e.value == _tipoBaja).key;
+    }
+    return _sel[CensusKeys.status] == 'BAJA' ? 'Baja del AGS' : 'Activo';
+  }
+
+  List<String> get _estadoOpts =>
+      _esJubilado ? ['Jubilado'] : _yaBaja ? ['Activo', 'Baja del AGS'] : _isSmall ? ['Activo', ..._tipos.keys.where((k) => k != 'Alta en AGS Sur')] : ['Activo', ..._tipos.keys.where((k) => k != 'Fuera del AGS')];
+
+  void _pickEstado(String v) {
+    if (_esJubilado || v.isEmpty) return;
+    _tipoBaja = _tipos[v] ?? '';
+    _bajaCentro = '';
+    _setStatus((v == 'Activo') ? 'ACTIVO' : 'BAJA');
+  }
+
+  Future<void> _bajaDirecta(Map<String, String> changes) async {
+    const propias = {
+      CensusKeys.status,
+      CensusKeys.bajaReason,
+      CensusKeys.bajaDate,
+    };
+    if (changes.keys.any((k) => !propias.contains(k))) {
+      setState(
+        () => _error = 'Guarda primero los demás cambios y después cambia el estado.',
+      );
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(widget.source).notifier);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.bajaPersona(
+        widget.person,
+        _tipoBaja,
+        _bajaCentro.trim(),
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            avisos.isEmpty ? 'Estado cambiado' : 'Estado cambiado. ${avisos.join(' ')}',
+          ),
+        ),
+      );
+      ref.read(censusProviderFor(censusSources.firstWhere((s) => s.sheetId != widget.source.sheetId)).notifier).loadFromGoogle();
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo cambiar el estado: $e';
+      });
+    }
+  }
+
   Map<String, String> _values() => {
     CensusKeys.name: _name.text.trim(),
     CensusKeys.dni: _dni.text.trim().toUpperCase(),
@@ -198,6 +275,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     });
     try {
       final avisos = await notifier.deletePerson(widget.person);
+      if (!_isSmall) ref.read(censusProviderFor(censusSources.first).notifier).loadFromGoogle();
       if (ref.read(censusProviderFor(censusSources.last)).people.isNotEmpty) {
         ref.read(censusProviderFor(censusSources.last).notifier).loadFromGoogle();
       }
@@ -214,111 +292,6 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       setState(() {
         _saving = false;
         _error = 'No se pudo eliminar: $e';
-      });
-    }
-  }
-
-  Future<void> _baja(Map<String, String> changes) async {
-    const propias = {
-      CensusKeys.status,
-      CensusKeys.bajaReason,
-      CensusKeys.bajaDate,
-    };
-    if (changes.keys.any((k) => !propias.contains(k))) {
-      setState(
-        () => _error = 'Guarda primero los demás cambios y después da de baja.',
-      );
-      return;
-    }
-    var tipo = 'FIN_CONTRATO';
-    var centroTxt = '';
-    final res = await showDialog<List<String>>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) {
-          Widget opt(String t, String titulo, String sub) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            selected: tipo == t,
-            leading: Icon(
-              tipo == t
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-            ),
-            title: Text(titulo),
-            subtitle: Text(sub),
-            onTap: () => setD(() => tipo = t),
-          );
-          return AlertDialog(
-            title: const Text('Dar de baja'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  opt(
-                    'FIN_CONTRATO',
-                    'Fin de contrato',
-                    'Pasa a DESEMPLEADOS. Sigue activo en el censo y en contactos.',
-                  ),
-                  opt(
-                    'FUERA_AGS',
-                    'Fuera del AGS',
-                    'Sale del censo AGS Sur (pestaña FUERA DEL AGS). Sigue en contactos con nota.',
-                  ),
-                  opt(
-                    'DESAFILIADO',
-                    'Desafiliado',
-                    'Sale del censo (pestaña DESAFILIADOS). En contactos queda con la nota DESAFILIADO.',
-                  ),
-                  if (tipo == 'FUERA_AGS')
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: TextField(
-                        onChanged: (t) => centroTxt = t,
-                        decoration: const InputDecoration(
-                          labelText: 'Centro o motivo (opcional)',
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, [tipo, centroTxt.trim()]),
-                child: const Text('Dar de baja'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (res == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final nav = Navigator.of(context);
-    final notifier = ref.read(censusProviderFor(widget.source).notifier);
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final avisos = await notifier.bajaPersona(widget.person, res[0], res[1]);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            avisos.isEmpty ? 'Baja realizada' : 'Baja realizada. ${avisos.join(' ')}',
-          ),
-        ),
-      );
-      nav.pop();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = 'No se pudo dar de baja: $e';
       });
     }
   }
@@ -340,7 +313,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     }
     if (_sel[CensusKeys.status] == 'BAJA' &&
         widget.person.get(CensusKeys.status) != 'BAJA') {
-      await _baja(changes);
+      await _bajaDirecta(changes);
       return;
     }
     changes[CensusKeys.modified] = _stamp(DateTime.now());
@@ -503,13 +476,20 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                 children: [
                   CensusOptionField(
                     label: 'Estado',
-                    value: _sel[CensusKeys.status] == 'BAJA' ? 'Baja del AGS' : _sel[CensusKeys.status]!,
-                    options: const ['ACTIVO', 'Baja del AGS'],
+                    value: _estadoLabel,
+                    options: _estadoOpts,
                     allowNew: false,
-                    onChanged: (v) => _setStatus(v == 'Baja del AGS' ? 'BAJA' : v),
+                    onChanged: _pickEstado,
                   ),
                   if (isBaja && widget.person.get(CensusKeys.status) == 'BAJA') _opt('Motivo de baja', CensusKeys.bajaReason),
-                  if (isBaja) Text(widget.person.get(CensusKeys.status) == 'BAJA' ? 'Fecha de baja: $_bajaDate' : 'Al guardar elegirás el tipo de baja.'),
+                  if (isBaja && _yaBaja) Text('Fecha de baja: $_bajaDate'),
+                  if (_tipoBaja == 'FUERA_AGS')
+                    TextField(
+                      onChanged: (t) => _bajaCentro = t,
+                      decoration: const InputDecoration(
+                        labelText: 'Centro o motivo (opcional)',
+                      ),
+                    ),
                   Text(
                     'Alta: ${p.get(CensusKeys.altaDate)}\n'
                     'Última modificación: ${p.get(CensusKeys.modified)}',
@@ -517,7 +497,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                   ),
                 ],
               ),
-              if (_isSmall && canSave)
+              if (canSave)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: OutlinedButton.icon(
