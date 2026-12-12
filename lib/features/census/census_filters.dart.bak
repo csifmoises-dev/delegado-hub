@@ -7,7 +7,6 @@ const filterFields = <(String, String)>[
   (CensusKeys.link, 'Vinculación'),
   (CensusKeys.center, 'Centro'),
   (CensusKeys.service, 'Servicio'),
-  (CensusKeys.status, 'Estado'),
 ];
 
 typedef CensusFilters = Map<String, Set<String>>;

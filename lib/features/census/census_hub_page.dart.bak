@@ -1,28 +1,220 @@
 // lib/features/census/census_hub_page.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'census_desaf.dart';
+import 'census_desaf_page.dart';
+import 'census_filters.dart';
+import 'census_form_page.dart';
 import 'census_page.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
 import 'census_source.dart';
+import 'census_tile.dart';
 
-class CensusHubPage extends StatelessWidget {
+const _minChars = 3;
+const _maxPerPart = 25;
+
+class CensusHubPage extends ConsumerStatefulWidget {
   const CensusHubPage({super.key});
 
   @override
+  ConsumerState<CensusHubPage> createState() => _CensusHubPageState();
+}
+
+class _CensusHubPageState extends ConsumerState<CensusHubPage> {
+  final _ctrl = TextEditingController();
+  String _query = '';
+  bool _started = false;
+
+  CensusSource get _ags => censusSources.first;
+  CensusSource get _gen => censusSources.last;
+
+  bool get _searching => _query.trim().length >= _minChars;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String v) {
+    final first = !_started && v.trim().length >= _minChars;
+    setState(() {
+      _query = v;
+      if (first) _started = true;
+    });
+    if (first) {
+      for (final s in censusSources) {
+        Future.microtask(
+          () => ref.read(censusProviderFor(s).notifier).autoLoad(),
+        );
+      }
+    }
+  }
+
+  void _open(CensusPerson p, CensusSource s) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CensusFormPage(person: p, source: s),
+      ),
+    );
+  }
+
+  List<Widget> _section(
+    BuildContext context,
+    String title,
+    List<CensusPerson> all,
+    void Function(CensusPerson) onTap,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final found = applyFilters(all, _query, {});
+    if (found.isEmpty) return [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 6, left: 4),
+        child: Text(
+          found.length > _maxPerPart
+              ? '$title · ${found.length} (se muestran $_maxPerPart)'
+              : '$title · ${found.length}',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: cs.primary,
+          ),
+        ),
+      ),
+      for (final p in found.take(_maxPerPart))
+        CensusTile(person: p, onTap: () => onTap(p)),
+    ];
+  }
+
+  Widget _results(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sa = ref.watch(censusProviderFor(_ags));
+    final sg = ref.watch(censusProviderFor(_gen));
+    final sd = ref.watch(desafiliadosProvider);
+    final loading = sa.loading || sg.loading || sd.isLoading;
+    final desaf = sd.value ?? const <CensusPerson>[];
+
+    final children = <Widget>[
+      ..._section(context, 'AGS Sur', sa.people, (p) => _open(p, _ags)),
+      ..._section(context, 'Provincial', sg.people, (p) => _open(p, _gen)),
+      ..._section(
+        context,
+        'Desafiliados',
+        desaf,
+        (_) => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+      ),
+    ];
+    final errors = [
+      if (sa.error != null) 'AGS Sur: ${sa.error}',
+      if (sg.error != null) 'Provincial: ${sg.error}',
+      if (sd.hasError) 'Desafiliados: ${sd.error}',
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        if (loading)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        for (final e in errors)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(e, style: TextStyle(color: cs.error)),
+          ),
+        ...children,
+        if (!loading && children.isEmpty && errors.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('Sin resultados')),
+          ),
+      ],
+    );
+  }
+
+  Widget _buttons(BuildContext context) {
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.only(top: 12),
+      children: [
+        for (final s in censusSources) ...[
+          _HubButton(
+            title: s.title,
+            subtitle: s.subtitle,
+            icon: s.icon,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => CensusPage(source: s)),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        _HubButton(
+          title: 'DESAFILIADOS',
+          subtitle: 'Personas que se han desafiliado (solo lectura)',
+          icon: Icons.person_off,
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+        ),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Censo')),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(20),
-            children: [
-              for (final s in censusSources) ...[
-                _CensusButton(source: s),
-                const SizedBox(height: 16),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _ctrl,
+                  onChanged: _onChanged,
+                  decoration: InputDecoration(
+                    hintText: 'Buscar en las tres listas (nombre o DNI)',
+                    prefixIcon: const Icon(Icons.search),
+                    isDense: true,
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _ctrl.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(30),
+                      borderSide: BorderSide(color: cs.primary),
+                    ),
+                  ),
+                ),
+                if (_query.isNotEmpty && !_searching)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 8),
+                    child: Text(
+                      'Escribe al menos $_minChars letras',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                Expanded(
+                  child: _searching ? _results(context) : _buttons(context),
+                ),
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -30,10 +222,18 @@ class CensusHubPage extends StatelessWidget {
   }
 }
 
-class _CensusButton extends StatelessWidget {
-  const _CensusButton({required this.source});
+class _HubButton extends StatelessWidget {
+  const _HubButton({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.onTap,
+  });
 
-  final CensusSource source;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -48,9 +248,7 @@ class _CensusButton extends StatelessWidget {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
-        onTap: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => CensusPage(source: source))),
+        onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(22),
           child: Row(
@@ -59,7 +257,7 @@ class _CensusButton extends StatelessWidget {
                 radius: 28,
                 backgroundColor: cs.primary,
                 foregroundColor: cs.onPrimary,
-                child: Icon(source.icon, size: 28),
+                child: Icon(icon, size: 28),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -67,14 +265,14 @@ class _CensusButton extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      source.title,
+                      title,
                       style: text.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                         color: cs.primary,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(source.subtitle, style: text.bodySmall),
+                    Text(subtitle, style: text.bodySmall),
                   ],
                 ),
               ),

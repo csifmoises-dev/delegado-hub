@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'census_desaf.dart';
+import 'census_desaf_detail_page.dart';
 import 'census_filters.dart';
 import 'census_tile.dart';
 
@@ -96,7 +97,7 @@ class _CensusDesafPageState extends ConsumerState<CensusDesafPage> {
                               itemCount: results.length,
                               itemBuilder: (_, i) => CensusTile(
                                 person: results[i],
-                                onTap: () {},
+                                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CensusDesafDetailPage(person: results[i]))),
                               ),
                             ),
                     ),

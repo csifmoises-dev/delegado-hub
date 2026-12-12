@@ -62,7 +62,7 @@ class _CensusDesafPageState extends ConsumerState<CensusDesafPage> {
                       controller: _ctrl,
                       onChanged: (v) => setState(() => _query = v),
                       decoration: InputDecoration(
-                        hintText: 'Buscar por nombre, apellidos o DNI',
+                        hintText: 'Buscar por nombre, DNI o teléfono',
                         prefixIcon: const Icon(Icons.search),
                         isDense: true,
                         suffixIcon: _query.isEmpty

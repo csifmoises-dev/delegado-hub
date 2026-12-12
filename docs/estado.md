@@ -182,3 +182,5 @@ Falta:
 - Censo: botón 'Eliminar definitivamente' con confirmación en Activos, No activos y Desafiliados; envía eliminarTodo (borra de AGS Sur, General, DESAFILIADOS, contactos y agenda). Estado en ficha: 'Baja del AGS'. Pendiente: Desafiliado debe borrar del General, textos del diálogo de baja, quitar pestañas FUERA DEL AGS y DESAFILIADOS del General.
 
 - Limpieza hecha: eliminadas pestaña FUERA DEL AGS (AGS Sur) y DESAFILIADOS (General). GAEL pasó al General con centro JEREZ. Hay duplicados de MOISES en DESAFILIADOS del AGS Sur (pendiente). Pendiente: moverBajasAntiguas (2 de VIRGEN DEL ROCIO).
+
+- Buscador del censo: ahora busca también por teléfono (matchesQuery en census_search.dart; últimos 9 dígitos, parcial desde 4 dígitos). Textos de ayuda actualizados.

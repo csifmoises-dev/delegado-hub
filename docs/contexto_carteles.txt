@@ -1,0 +1,1803 @@
+
+===== lib\features\inbox\group_proposer.dart =====
+// lib/features/inbox/group_proposer.dart
+import '../groups/group_model.dart';
+import '../groups/group_terms.dart';
+
+/// Palabras de enlace que pueden aparecer o faltar entre dos palabras del nombre.
+const _conn = r'(?: (?:de|del|en|la|las|el|los|y|e|para))*';
+const _connWords = {'de', 'del', 'en', 'la', 'las', 'el', 'los', 'y', 'e', 'para'};
+
+/// Siglas habituales de los carteles (clave = nombre del grupo normalizado).
+const _aliases = <String, List<String>>{
+  'tecnico/a en cuidados auxiliares de enfermeria': ['tcae'],
+  'tecnico/a funcion administrativa': ['tfa', 'tfad'],
+  'tecnico/a medio funcion administrativa': ['tmfa'],
+  'tecnico/a especialista en mantenimiento de edificios e instalaciones industriales':
+      ['tmei'],
+};
+
+List<String> _tokens(String phrase) => [
+  for (final m in RegExp(r'[a-z0-9]+(?:/[a-z]+)?').allMatches(normalizeTerm(phrase)))
+    if (!_connWords.contains(m.group(0)!)) m.group(0)!,
+];
+
+/// Una palabra del nombre, con sus variantes de género ("enfermero/a",
+/// "enfermero", "enfermera") y abreviaturas.
+String _tokenPattern(String t) {
+  if (t == 'tec') return '(?:tec|tecnico a|tecnico|tecnica)';
+  if (t == 'fea') {
+    return '(?:fea|facultativo a especialista de area|facultativo especialista de area)';
+  }
+  final slash = t.indexOf('/');
+  if (slash > 0) {
+    final stem = t.substring(0, slash);
+    if (stem.endsWith('o')) {
+      return '${stem.substring(0, stem.length - 1)}(?:o a|o|a)';
+    }
+    return '$stem(?: a|a)?';
+  }
+  if (t.endsWith('o')) return '$t(?: a)?';
+  return t;
+}
+
+class _Cand {
+  _Cand(this.group, this.len, this.re);
+  final Group group;
+  final int len;
+  final RegExp re;
+}
+
+/// Grupos que se proponen para un cartel. Solo cuenta el nombre completo del
+/// grupo (o una sigla), probando primero los más largos y quitando del texto
+/// lo ya reconocido. Nunca puntúa por palabras sueltas.
+/// Devuelve los grupos en el orden en que aparecen en el texto.
+List<Group> proposeGroups(String text, List<Group> groups) {
+  var hay = termWords(text);
+  if (hay.isEmpty) return [];
+  final cands = <_Cand>[];
+  for (final g in groups) {
+    if (g.coversAll || g.legacy) continue;
+    final phrases = <String>[g.name, ...?_aliases[normalizeTerm(g.name)]];
+    for (final p in phrases) {
+      final toks = _tokens(p);
+      if (toks.isEmpty) continue;
+      final body = toks.map(_tokenPattern).join('$_conn ');
+      cands.add(_Cand(g, toks.join(' ').length, RegExp('(^| )($body)(?= |\$)')));
+    }
+  }
+  cands.sort((a, b) => b.len.compareTo(a.len));
+  final pos = <String, int>{};
+  final byId = <String, Group>{};
+  for (final c in cands) {
+    hay = hay.replaceAllMapped(c.re, (m) {
+      final start = m.start + m.group(1)!.length;
+      final cur = pos[c.group.id];
+      if (cur == null || start < cur) pos[c.group.id] = start;
+      byId[c.group.id] = c.group;
+      return m.group(1)! + '#' * m.group(2)!.length;
+    });
+  }
+  final ids = pos.keys.toList()..sort((a, b) => pos[a]!.compareTo(pos[b]!));
+  return [for (final id in ids) byId[id]!];
+}
+
+===== lib\features\inbox\pending_page.dart =====
+// lib/features/inbox/pending_page.dart
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
+
+import '../groups/group_model.dart';
+import '../groups/groups_repository.dart';
+import '../messages/history_repository.dart';
+import '../settings/bot_token_store.dart';
+import 'allowed_users_repository.dart';
+import 'inbox_item.dart';
+import 'group_proposer.dart';
+import 'pending_repository.dart';
+import 'telegram_forwarder.dart';
+import 'telegram_inbox.dart';
+
+/// Máximo de grupos propuestos automáticamente por mensaje.
+const _maxProposals = 8;
+
+String _left(DateTime created) {
+  final d = created
+      .add(const Duration(days: pendingDays))
+      .difference(DateTime.now())
+      .inDays;
+  return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
+}
+
+/// Minúsculas y sin tildes, para buscar en el desplegable.
+String _fold(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const to = 'aaaaeeeeiiiioooouuuun';
+  var r = s.toLowerCase();
+  for (var i = 0; i < from.length; i++) {
+    r = r.replaceAll(from[i], to[i]);
+  }
+  return r;
+}
+
+class PendingPage extends StatefulWidget {
+  const PendingPage({super.key, required this.isMaster, required this.author});
+
+  final bool isMaster;
+  final String author;
+
+  @override
+  State<PendingPage> createState() => _PendingPageState();
+}
+
+class _PendingPageState extends State<PendingPage> {
+  final _allowedRepo = AllowedUsersRepository();
+  final _repo = PendingRepository();
+  final _sel = <String, Set<String>>{};
+  final _shown = <String>{};
+  List<PendingEntry> _entries = [];
+  List<InboxItem> _blocked = [];
+  List<Group> _groups = [];
+  int _waiting = 0;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _toast(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      if (token.isEmpty) throw Exception('Falta el token del bot en Ajustes.');
+      final items = await TelegramInbox(token).fetch();
+      final allowed = await _allowedRepo.load();
+      final groups = await GroupsRepository().watchAll().first;
+      await _repo.purgeExpired();
+      var entries = await _repo.loadAll();
+      final ok = [
+        for (final i in items)
+          if (allowed.contains(i.senderId)) i,
+      ];
+      final blocked = [
+        for (final i in items)
+          if (!allowed.contains(i.senderId)) i,
+      ];
+      final report = await _repo.saveNew(ok, {for (final e in entries) e.id});
+      if (report.saved > 0) entries = await _repo.loadAll();
+      await _confirmHandled(token, items, report.handled);
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _blocked = blocked;
+        _groups = groups;
+        _waiting = report.skippedFull;
+        for (final e in entries) {
+          _sel.putIfAbsent(
+            e.id,
+            () => {
+              for (final g in proposeGroups(
+                '${e.item.text} ${e.ocrText}',
+                groups,
+              ).take(_maxProposals))
+                g.id,
+            },
+          );
+        }
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'No se pudieron leer los mensajes: $e';
+      });
+    }
+  }
+
+  /// Quita de la cola de Telegram lo ya guardado (solo el tramo seguido).
+  Future<void> _confirmHandled(
+    String token,
+    List<InboxItem> items,
+    Set<int> handled,
+  ) async {
+    final sorted = [...items]..sort((a, b) => a.updateId.compareTo(b.updateId));
+    int? upTo;
+    for (final x in sorted) {
+      if (!handled.contains(x.updateId)) break;
+      upTo = x.updateId;
+    }
+    if (upTo == null) return;
+    try {
+      await TelegramForwarder(token).confirm(upTo + 1);
+    } catch (_) {}
+  }
+
+  Future<void> _authorize(int id) async {
+    await _allowedRepo.add(id);
+    await _load();
+  }
+
+  /// Descarga el archivo del pendiente y lo muestra (imagen o PDF).
+  Future<void> _openFile(PendingEntry e) async {
+    final fid = e.item.fileId;
+    if (fid.isEmpty) {
+      _toast('Este pendiente es anterior y no guardó el archivo. Los nuevos sí se podrán abrir.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final dio = Dio();
+      final info = await dio.get(
+        'https://api.telegram.org/bot$token/getFile',
+        queryParameters: {'file_id': fid},
+      );
+      final path = info.data['result']['file_path'] as String;
+      final r = await dio.get<List<int>>(
+        'https://api.telegram.org/file/bot$token/$path',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = Uint8List.fromList(r.data ?? []);
+      final low = path.toLowerCase();
+      final isPdf = low.endsWith('.pdf');
+      final isImg = RegExp(r'\.(jpe?g|png|webp|gif)$').hasMatch(low);
+      if (!mounted) return;
+      if (!isPdf && !isImg) {
+        _toast('Este tipo de archivo no se puede mostrar aquí: ${e.item.fileLabel}');
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(e.item.fileLabel)),
+            body: isPdf
+                ? PdfPreview(
+                    build: (_) async => bytes,
+                    useActions: false,
+                    canChangePageFormat: false,
+                  )
+                : InteractiveViewer(child: Center(child: Image.memory(bytes))),
+          ),
+        ),
+      );
+    } on DioException catch (err) {
+      _toast('No se pudo descargar: ${err.response?.data ?? err.message}');
+    } catch (err) {
+      _toast('Error: $err');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _discard(PendingEntry e) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.delete(e.id);
+      if (mounted) {
+        setState(() {
+          _entries = [
+            for (final x in _entries)
+              if (x.id != e.id) x,
+          ];
+          _sel.remove(e.id);
+        });
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Desplegable con buscador para elegir cualquier grupo.
+  Future<void> _pickGroups(PendingEntry e) async {
+    final current = _sel[e.id] ??= {};
+    final tmp = {...current};
+    var query = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setD) {
+          final q = _fold(query.trim());
+          final shown = [
+            for (final g in _groups)
+              if (q.isEmpty || _fold(g.name).contains(q)) g,
+          ];
+          return AlertDialog(
+            title: const Text('Elegir grupos'),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Buscar grupo',
+                    ),
+                    onChanged: (v) => setD(() => query = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('Ningún grupo coincide'))
+                        : ListView(
+                            children: [
+                              for (final g in shown)
+                                CheckboxListTile(
+                                  dense: true,
+                                  value: tmp.contains(g.id),
+                                  title: Text(g.name),
+                                  subtitle: g.telegramChatId.isEmpty
+                                      ? const Text('Sin canal de Telegram')
+                                      : null,
+                                  onChanged: (on) => setD(
+                                    () => on == true
+                                        ? tmp.add(g.id)
+                                        : tmp.remove(g.id),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text('Aceptar (${tmp.length})'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (accepted == true && mounted) {
+      setState(() {
+        current
+          ..clear()
+          ..addAll(tmp);
+      });
+    }
+  }
+
+  Future<void> _send(PendingEntry e) async {
+    final ids = _sel[e.id] ?? {};
+    final groups = _groups.where((g) => ids.contains(g.id)).toList();
+    if (groups.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Enviar a estos grupos?'),
+        content: Text(groups.map((g) => g.name).join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final fwd = TelegramForwarder(token);
+      final results = <String, bool>{};
+      for (final g in groups) {
+        if (g.telegramChatId.isEmpty) {
+          results[g.name] = false;
+          continue;
+        }
+        final r = await fwd.copy(
+          fromChatId: e.item.chatId,
+          messageId: e.item.messageId,
+          destination: g.telegramChatId,
+        );
+        results[g.name] = r.ok;
+      }
+      final label = e.item.text.isNotEmpty ? e.item.text : e.item.fileLabel;
+      await HistoryRepository().add(
+        text: label,
+        author: widget.author,
+        results: results,
+      );
+      final failed = results.entries
+          .where((x) => !x.value)
+          .map((x) => x.key)
+          .toList();
+      if (failed.isEmpty) {
+        await _repo.delete(e.id);
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id != e.id) x,
+            ];
+            _sel.remove(e.id);
+          });
+        }
+        _toast('Enviado a ${results.length} grupos');
+      } else {
+        _toast('Fallaron: ${failed.join(", ")}. Sigue en pendientes.');
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _blockedCard(InboxItem i) {
+    return Card(
+      child: ListTile(
+        title: Text('Remitente no autorizado: ${i.senderName}'),
+        subtitle: Text('ID ${i.senderId}'),
+        trailing: widget.isMaster
+            ? TextButton(
+                onPressed: () => _authorize(i.senderId),
+                child: const Text('Autorizar'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _card(PendingEntry e) {
+    final i = e.item;
+    final sel = _sel[e.id] ??= {};
+    final chosen = [
+      for (final g in _groups)
+        if (sel.contains(g.id)) g,
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _pickGroups(e),
+                  icon: const Icon(Icons.arrow_drop_down),
+                  label: const Text('Elegir grupo'),
+                ),
+              ],
+            ),
+            if (i.text.isNotEmpty) Text(i.text),
+            if (i.fileLabel.isNotEmpty)
+              TextButton.icon(
+                onPressed: _busy ? null : () => _openFile(e),
+                icon: const Icon(Icons.visibility),
+                label: const Text('Ver archivo'),
+              ),
+            const SizedBox(height: 4),
+            Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            if (!_shown.contains(e.id))
+              Row(
+                children: [
+                  Text(
+                    sel.isEmpty
+                        ? 'Sin propuesta'
+                        : '${sel.length} grupos seleccionados',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _shown.add(e.id)),
+                    child: const Text('Mostrar grupos'),
+                  ),
+                ],
+              )
+            else if (chosen.isEmpty)
+              const Text(
+                'Sin propuesta. Usa "Elegir grupo" para escoger destino.',
+                style: TextStyle(fontSize: 12),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final g in chosen)
+                    InputChip(
+                      label: Text(
+                        g.telegramChatId.isEmpty
+                            ? '${g.name} (sin canal)'
+                            : g.name,
+                      ),
+                      onDeleted: _busy
+                          ? null
+                          : () => setState(() => sel.remove(g.id)),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: _busy || sel.isEmpty ? null : () => _send(e),
+                  child: Text('Enviar (${sel.length})'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy ? null : () => _discard(e),
+                  child: const Text('Descartar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = _entries.isEmpty && _blocked.isEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pendientes'),
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Text(_error!))
+          : empty
+          ? const Center(child: Text('No hay mensajes pendientes.'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  '${_entries.length} de $pendingMax pendientes · '
+                  'caducan a los $pendingDays días',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_waiting > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Lleno: $_waiting mensajes esperan en Telegram '
+                      '(se pierden a las 24 h). Envía o descarta alguno.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                for (final i in _blocked) _blockedCard(i),
+                for (final e in _entries) _card(e),
+              ],
+            ),
+    );
+  }
+}
+
+===== lib\features\inbox\pending_repository.dart =====
+// lib/features/inbox/pending_repository.dart
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'inbox_item.dart';
+
+const pendingMax = 50;
+const pendingDays = 7;
+
+String pendingId(InboxItem i) => '${i.chatId}_${i.messageId}';
+
+class PendingEntry {
+  const PendingEntry({
+    required this.id,
+    required this.item,
+    required this.createdAt,
+    this.ocrText = '',
+  });
+
+  final String id;
+  final InboxItem item;
+  final DateTime createdAt;
+
+  /// Texto leído del cartel (solo para proponer grupos; no se envía).
+  final String ocrText;
+}
+
+class SaveReport {
+  const SaveReport({
+    required this.saved,
+    required this.skippedFull,
+    required this.handled,
+  });
+
+  final int saved;
+  final int skippedFull;
+
+  /// updateId de los mensajes ya guardados (nuevos o repetidos).
+  final Set<int> handled;
+}
+
+/// Pendientes guardados en Firestore: solo referencia y texto, sin archivos.
+class PendingRepository {
+  final _col = FirebaseFirestore.instance.collection('pending');
+
+  Future<void> purgeExpired() async {
+    final old = await _col
+        .where('expiresAt', isLessThan: Timestamp.now())
+        .get();
+    if (old.docs.isEmpty) return;
+    final batch = FirebaseFirestore.instance.batch();
+    for (final d in old.docs) {
+      batch.delete(d.reference);
+    }
+    await batch.commit();
+  }
+
+  Future<int> count() async => (await _col.count().get()).count ?? 0;
+
+  Future<List<PendingEntry>> loadAll() async {
+    final s = await _col.get();
+    final list = <PendingEntry>[];
+    for (final d in s.docs) {
+      final m = d.data();
+      final ts = m['createdAt'];
+      list.add(
+        PendingEntry(
+          id: d.id,
+          createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+          ocrText: (m['ocrText'] as String?) ?? '',
+          item: InboxItem(
+            updateId: 0,
+            chatId: (m['chatId'] as num).toInt(),
+            messageId: (m['messageId'] as num).toInt(),
+            senderId: (m['senderId'] as num?)?.toInt() ?? 0,
+            senderName: (m['senderName'] as String?) ?? '',
+            text: (m['text'] as String?) ?? '',
+            fileLabel: (m['fileLabel'] as String?) ?? '',
+            fileId: (m['fileId'] as String?) ?? '',
+          ),
+        ),
+      );
+    }
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  Future<void> _put({
+    String fileId = '',
+    required int chatId,
+    required int messageId,
+    required int senderId,
+    required String senderName,
+    required String text,
+    required String fileLabel,
+    String ocrText = '',
+  }) {
+    final now = DateTime.now();
+    return _col.doc('${chatId}_$messageId').set({
+      'chatId': chatId,
+      'messageId': messageId,
+      'senderId': senderId,
+      'senderName': senderName,
+      'text': text,
+      'fileLabel': fileLabel,
+      'fileId': fileId,
+      'ocrText': ocrText,
+      'createdAt': Timestamp.fromDate(now),
+      'expiresAt': Timestamp.fromDate(
+        now.add(const Duration(days: pendingDays)),
+      ),
+    });
+  }
+
+  /// Guarda un mensaje ya subido al canal Almacén (compartido desde el móvil).
+  Future<void> addStored({
+    String fileId = '',
+    required int chatId,
+    required int messageId,
+    required String text,
+    required String fileLabel,
+    required String author,
+    String ocrText = '',
+  }) => _put(
+    chatId: chatId,
+    messageId: messageId,
+    senderId: 0,
+    senderName: author,
+    text: text,
+    fileLabel: fileLabel,
+    fileId: fileId,
+    ocrText: ocrText,
+  );
+
+  Future<SaveReport> saveNew(
+    List<InboxItem> items,
+    Set<String> existingIds,
+  ) async {
+    final known = {...existingIds};
+    final handled = <int>{};
+    var saved = 0;
+    var full = 0;
+    for (final i in items) {
+      final id = pendingId(i);
+      if (known.contains(id)) {
+        handled.add(i.updateId);
+        continue;
+      }
+      if (known.length >= pendingMax) {
+        full++;
+        continue;
+      }
+      await _put(
+        chatId: i.chatId,
+        messageId: i.messageId,
+        senderId: i.senderId,
+        senderName: i.senderName,
+        text: i.text,
+        fileLabel: i.fileLabel,
+        fileId: i.fileId,
+      );
+      known.add(id);
+      handled.add(i.updateId);
+      saved++;
+    }
+    return SaveReport(saved: saved, skippedFull: full, handled: handled);
+  }
+
+  Future<void> delete(String id) => _col.doc(id).delete();
+}
+
+===== lib\features\inbox\inbox_item.dart =====
+// lib/features/inbox/inbox_item.dart
+
+class InboxItem {
+  const InboxItem({
+    required this.updateId,
+    required this.chatId,
+    required this.messageId,
+    required this.senderId,
+    required this.senderName,
+    required this.text,
+    required this.fileLabel,
+    this.fileId = '',
+  });
+
+  final int updateId;
+  final int chatId;
+  final int messageId;
+  final int senderId;
+  final String senderName;
+  final String text;
+  final String fileLabel;
+  final String fileId;
+
+  /// Devuelve null si no es un mensaje privado.
+  static InboxItem? fromUpdate(Map<String, dynamic> u) {
+    final m = u['message'];
+    if (m is! Map) return null;
+    final chat = m['chat'];
+    final from = m['from'];
+    if (chat is! Map || chat['type'] != 'private' || from is! Map) return null;
+    var file = '';
+    var fileId = '';
+    final doc = m['document'];
+    if (doc is Map) {
+      file = (doc['file_name'] as String?) ?? 'Archivo';
+      fileId = (doc['file_id'] as String?) ?? '';
+    }
+    final ph = m['photo'];
+    if (ph is List && ph.isNotEmpty) {
+      file = 'Imagen';
+      final last = ph.last;
+      if (last is Map) fileId = (last['file_id'] as String?) ?? '';
+    }
+    return InboxItem(
+      updateId: (u['update_id'] as num).toInt(),
+      chatId: (chat['id'] as num).toInt(),
+      messageId: (m['message_id'] as num).toInt(),
+      senderId: (from['id'] as num).toInt(),
+      senderName: (from['first_name'] as String?) ?? '',
+      text: ((m['caption'] ?? m['text']) as String?) ?? '',
+      fileLabel: file,
+      fileId: fileId,
+    );
+  }
+}
+
+
+===== lib\features\inbox\telegram_inbox.dart =====
+// lib/features/inbox/telegram_inbox.dart
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import 'inbox_item.dart';
+
+class TelegramInbox {
+  TelegramInbox(this._token, {Dio? dio}) : _dio = dio ?? Dio();
+
+  final String _token;
+  final Dio _dio;
+
+  /// Lee mensajes pendientes sin borrarlos (Telegram los guarda ~24 h).
+  /// Incluye mensajes de canal (channel_post), tratados como message.
+  Future<List<InboxItem>> fetch() async {
+    final r = await _dio.get(
+      'https://api.telegram.org/bot$_token/getUpdates',
+      queryParameters: {
+        'timeout': 0,
+        'allowed_updates': jsonEncode(['message', 'channel_post']),
+      },
+    );
+    final list = (r.data is Map ? r.data['result'] : null) as List? ?? [];
+    final items = <InboxItem>[];
+    for (final u in list) {
+      if (u is! Map<String, dynamic>) continue;
+      final update = (u['message'] == null && u['channel_post'] != null)
+          ? {...u, 'message': u['channel_post']}
+          : u;
+      final item = InboxItem.fromUpdate(update);
+      if (item != null) items.add(item);
+    }
+    return items;
+  }
+}
+
+
+===== lib\features\inbox\share_importer.dart =====
+// lib/features/inbox/share_importer.dart
+import 'package:dio/dio.dart';
+
+import '../settings/bot_token_store.dart';
+import 'ocr_reader.dart';
+import 'pending_repository.dart';
+import 'share_receiver.dart';
+
+/// Canal privado de Telegram donde el bot guarda lo compartido.
+const storageChatId = '-1005723615063';
+const _maxPhoto = 10 * 1024 * 1024;
+const _maxFile = 50 * 1024 * 1024;
+const _maxCaption = 1024;
+const _maxText = 4096;
+const _maxOcr = 1500;
+
+class _ShareError implements Exception {
+  const _ShareError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+typedef _Uploaded = ({
+  int chat,
+  int msg,
+  String text,
+  String label,
+  String fileId,
+  String ocr,
+});
+
+Future<_Uploaded> _upload(Dio dio, String token, SharedItem it) async {
+  final base = 'https://api.telegram.org/bot$token';
+  try {
+    final Response<dynamic> r;
+    var text = it.text.trim();
+    var label = '';
+    var ocr = '';
+    if (!it.isFile) {
+      if (text.isEmpty) throw const _ShareError('Mensaje vacío');
+      if (text.length > _maxText) {
+        throw const _ShareError('Texto de más de $_maxText caracteres');
+      }
+      r = await dio.post(
+        '$base/sendMessage',
+        data: {'chat_id': storageChatId, 'text': text},
+      );
+    } else {
+      if (it.size > _maxFile) throw const _ShareError('Supera 50 MB');
+      final isImage = it.mime == 'image/jpeg' || it.mime == 'image/png';
+      final photo = isImage && it.size <= _maxPhoto;
+      if (text.length > _maxCaption) text = text.substring(0, _maxCaption);
+      label = photo ? 'Imagen' : it.name;
+      if (isImage) {
+        ocr = (await readImageText(it.path)).replaceAll(RegExp(r'\s+'), ' ');
+        ocr = ocr.trim();
+        if (ocr.length > _maxOcr) ocr = ocr.substring(0, _maxOcr);
+      }
+      final form = FormData.fromMap({
+        'chat_id': storageChatId,
+        if (text.isNotEmpty) 'caption': text,
+        (photo ? 'photo' : 'document'): await MultipartFile.fromFile(
+          it.path,
+          filename: it.name,
+        ),
+      });
+      r = await dio.post(
+        '$base/${photo ? "sendPhoto" : "sendDocument"}',
+        data: form,
+      );
+    }
+    final res = r.data['result'] as Map;
+    var fid = '';
+    final ph = res['photo'];
+    final dc = res['document'];
+    if (ph is List && ph.isNotEmpty) {
+      fid = ((ph.last as Map)['file_id'] as String?) ?? '';
+    } else if (dc is Map) {
+      fid = (dc['file_id'] as String?) ?? '';
+    }
+    return (
+      chat: ((res['chat'] as Map)['id'] as num).toInt(),
+      msg: (res['message_id'] as num).toInt(),
+      text: text,
+      label: label,
+      ocr: ocr,
+      fileId: fid,
+    );
+  } on DioException catch (e) {
+    final body = e.response?.data;
+    final d = body is Map ? body['description'] : null;
+    throw _ShareError(
+      d is String ? 'Telegram: $d' : 'Sin conexión con Telegram.',
+    );
+  }
+}
+
+/// Sube lo compartido al canal Almacén y lo guarda en pendientes.
+Future<String> importShared(List<SharedItem> items, String author) async {
+  final token = (await BotTokenStore().read()).trim();
+  if (token.isEmpty) return 'Falta el token del bot en Ajustes.';
+  final repo = PendingRepository();
+  var count = await repo.count();
+  final dio = Dio();
+  var saved = 0;
+  var full = 0;
+  final errors = <String>[];
+  for (final it in items) {
+    final name = it.name.isEmpty ? 'Texto' : it.name;
+    if (it.error.isNotEmpty) {
+      errors.add(it.error);
+      continue;
+    }
+    if (count >= pendingMax) {
+      full++;
+      continue;
+    }
+    try {
+      final u = await _upload(dio, token, it);
+      await repo.addStored(
+        chatId: u.chat,
+        messageId: u.msg,
+        text: u.text,
+        fileLabel: u.label,
+        author: author,
+        ocrText: u.ocr,
+        fileId: u.fileId,
+      );
+      count++;
+      saved++;
+    } catch (e) {
+      errors.add('$name: $e');
+    }
+  }
+  final parts = <String>[];
+  if (saved > 0) {
+    parts.add(
+      '${saved == 1 ? 'Añadido 1' : 'Añadidos $saved'} a pendientes ($count de $pendingMax).',
+    );
+  }
+  if (full > 0) {
+    parts.add(
+      'Lleno: $full sin guardar. Libera sitio y vuelve a compartirlos.',
+    );
+  }
+  if (errors.isNotEmpty) parts.add('Errores: ${errors.join("; ")}');
+  return parts.isEmpty ? 'No había nada que añadir.' : parts.join(' ');
+}
+
+
+===== lib\features\inbox\share_receiver.dart =====
+// lib/features/inbox/share_receiver.dart
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+class SharedItem {
+  const SharedItem({
+    this.name = '',
+    this.mime = '',
+    this.path = '',
+    this.size = 0,
+    this.text = '',
+    this.error = '',
+  });
+
+  final String name;
+  final String mime;
+  final String path;
+  final int size;
+  final String text;
+  final String error;
+
+  bool get isFile => path.isNotEmpty;
+}
+
+/// Recibe lo compartido desde otras apps (solo Android).
+class ShareReceiver {
+  static const _ch = MethodChannel('es.csif.delegado_hub/share');
+
+  static bool get supported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static void listen(VoidCallback onNew) {
+    if (!supported) return;
+    _ch.setMethodCallHandler((call) async {
+      if (call.method == 'newShare') onNew();
+      return null;
+    });
+  }
+
+  static void stop() {
+    if (supported) _ch.setMethodCallHandler(null);
+  }
+
+  static Future<List<SharedItem>> take() async {
+    if (!supported) return [];
+    try {
+      final raw = await _ch.invokeListMethod<Object?>('getShared') ?? [];
+      return [
+        for (final m in raw)
+          if (m is Map) _parse(m),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> clear() async {
+    if (!supported) return;
+    try {
+      await _ch.invokeMethod<void>('clear');
+    } catch (_) {}
+  }
+
+  static SharedItem _parse(Map m) {
+    String s(String k) => (m[k] as String?) ?? '';
+    return SharedItem(
+      name: s('name'),
+      mime: s('mime'),
+      path: s('path'),
+      size: (m['size'] as num?)?.toInt() ?? 0,
+      text: s('text'),
+      error: s('error'),
+    );
+  }
+}
+
+===== lib\features\inbox\ocr_mlkit.dart =====
+// lib/features/inbox/ocr_mlkit.dart
+import 'dart:io' show Platform;
+
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+
+/// Lee el texto de una imagen en el propio móvil (solo Android).
+Future<String> readImageText(String path) async {
+  if (!Platform.isAndroid) return '';
+  final rec = TextRecognizer(script: TextRecognitionScript.latin);
+  try {
+    final r = await rec.processImage(InputImage.fromFilePath(path));
+    return r.text;
+  } catch (_) {
+    return '';
+  } finally {
+    await rec.close();
+  }
+}
+
+===== lib\features\groups\group_sections.dart =====
+// lib/features/groups/group_sections.dart
+//
+// Reparto oficial de los grupos en secciones (A1/A2/C1/C2 Sanitario, A1/A2/C1/C2
+// GyS y Grupo E), con una entrada especial "Todas las categorías".
+//
+// La comparación de nombres se hace con normalizeTerm, así que tildes,
+// mayúsculas y espacios no afectan. Los nombres antiguos de desiredGroups se
+// traducen con el mapa de alias antes de clasificar. Si un grupo no encaja en
+// ninguna sección, cae en "Otros" en vez de desaparecer.
+
+import 'group_model.dart';
+import 'group_terms.dart';
+
+/// Título de la entrada especial que agrupa a todos los grupos.
+const String todasLasCategorias = 'Todas las categorías';
+
+/// Una sección de la pantalla de grupos y del selector de destinatarios.
+class GroupSection {
+  const GroupSection({required this.title, required this.groupNames});
+
+  final String title;
+  final List<String> groupNames;
+}
+
+/// Alias: nombre antiguo de desiredGroups -> nombre actual del mapa.
+/// (Misma idea que group_renames.dart, pero aplicada al nombre del grupo.)
+const Map<String, String> _aliases = {
+  'Médico/a de Familia': 'Médico/a Familia',
+  'Epidemiólogo/a de Atención Primaria': 'Epidemiólogo/a Atención Primaria',
+  'Farmacéutico/a de Atención Primaria': 'Farmacéutico Atención Primaria',
+  'Enfermero/a Especialista en Salud Mental':
+      'Enfermero/a Especialista en Enfermería de Salud Mental',
+  'Enfermero/a Especialista Obstétrico-Ginecológica (Matrón/a)': 'Enfermero/a Especialista en Enfermería Obstétrico-Ginecológica (Matrón/a)',
+  'Enfermero/a Especialista Familiar y Comunitaria':
+      'Enfermero/a Especialista en Enfermería familiar y comunitaria',
+  'Enfermero/a Especialista Pediátrica':
+      'Enfermero/a Especialista en Enfermería Pediátrica',
+  'TCAE': 'Técnico/a en Cuidados Auxiliares de Enfermería',
+  'Técnico/a Superior PRL - Ergonomía y Psicosociología Aplicada': 'Técnico/a Superior en Prevención de Riesgos Laborales-Ergonomía y Psicosociología Aplicada',
+  'Técnico/a Superior PRL - Higiene Industrial': 'Técnico/a Superior en Prevención de Riesgos Laborales-Higiene Industrial',
+  'Técnico/a Superior PRL - Seguridad en el Trabajo': 'Técnico/a Superior en Prevención de Riesgos Laborales-Seguridad en el Trabajo',
+  'TMEI': 'Técnico/a Especialista en Mantenimiento de Edificios e Instalaciones Industriales',
+  'Técnico/a Intermedio/a en PRL':
+      'Técnico/a Intermedio/a en Prevención de Riesgos Laborales',
+};
+
+final Map<String, String> _aliasByKey = {
+  for (final e in _aliases.entries) normalizeTerm(e.key): e.value,
+};
+
+/// Las nueve secciones, en el orden en que se muestran.
+const List<GroupSection> groupSections = [
+  GroupSection(
+    title: 'A1 Sanitario',
+    groupNames: [
+      'FEA Alergología',
+      'FEA Anatomía Patológica',
+      'FEA Anestesiología y Reanimación',
+      'FEA Angiología y Cirugía Vascular',
+      'FEA Aparato Digestivo',
+      'FEA Cardiología',
+      'FEA Cirugía Cardiovascular',
+      'FEA Cirugía General y Aparato Digestivo',
+      'FEA Cirugía Oral y Maxilofacial',
+      'FEA Cirugía Ortopédica y Traumatología',
+      'FEA Cirugía Pediátrica',
+      'FEA Cirugía Plástica, Estética y Reparadora',
+      'FEA Cirugía Torácica',
+      'FEA Dermatología Médico Quirúrgica y Venerología',
+      'FEA Endocrinología y Nutrición',
+      'FEA Farmacia Hospitalaria',
+      'FEA Farmacología Clínica',
+      'FEA Hematología y Hemoterapia',
+      'FEA Inmunología',
+      'FEA Laboratorio Clínico',
+      'FEA Medicina Física y Rehabilitación',
+      'FEA Medicina Intensiva',
+      'FEA Medicina Interna',
+      'FEA Medicina Nuclear',
+      'FEA Medicina Preventiva',
+      'FEA Microbiología y Parasitología',
+      'FEA Nefrología',
+      'FEA Neumología',
+      'FEA Neurocirugía',
+      'FEA Neurofisiología Clínica',
+      'FEA Neurología',
+      'FEA Obstetricia y Ginecología',
+      'FEA Oftalmología',
+      'FEA Oncología Médica',
+      'FEA Oncología Radioterápica',
+      'FEA Otorrinolaringología',
+      'FEA Pediatría',
+      'FEA Psicología Clínica',
+      'FEA Psiquiatría',
+      'FEA Radio Farmacia',
+      'FEA Radiodiagnóstico',
+      'FEA Radiofísica Hospitalaria',
+      'FEA Reumatología',
+      'FEA Urología',
+      'Medicina de recursos avanzados de cuidados paliativos',
+      'Médico/a de Admisión y Documentación Clínica',
+      'Medico/a del Trabajo',
+      'Médico/a Familia',
+      'Odonto-estomatólogo/a de Atención Primaria',
+      'Pediatra de Atención Primaria',
+      'Epidemiólogo/a Atención Primaria',
+      'Farmacéutico Atención Primaria',
+      'Tecnico/a Superior en Nutricion y Control de Alimentos',
+    ],
+  ),
+  GroupSection(
+    title: 'A2 Sanitario',
+    groupNames: [
+      'Enfermero/a',
+      'Enfermero/a Especialista en Enfermería del Trabajo',
+      'Enfermero/a Especialista en Enfermería de Salud Mental',
+      'Enfermero/a Especialista en Enfermería Obstétrico-Ginecológica (Matrón/a)',
+      'Enfermero/a Especialista en Enfermería familiar y comunitaria',
+      'Enfermero/a Especialista en Enfermería Pediátrica',
+      'Fisioterapeuta',
+      'Logopeda',
+      'Podólogo/a',
+      'Terapeuta Ocupacional',
+    ],
+  ),
+  GroupSection(
+    title: 'A1 GyS',
+    groupNames: [
+      'Ingeniero/a Superior',
+      'Técnico/a Función Administrativa',
+      'Técnico/a Gestión Documental, Biblioteca y Archivo',
+      'Téc. Salud Educación para la Salud y Participación Comunitaria',
+      'Téc. Salud Sanidad Ambiental',
+    ],
+  ),
+  GroupSection(
+    title: 'A2 GyS',
+    groupNames: [
+      'Ingeniero/a Técnico/a',
+      'Técnico/a Medio Función Administrativa',
+      'Técnico/a de Promoción en Donación de Sangre',
+      'Técnico/a Superior en Prevención de Riesgos Laborales-Ergonomía y Psicosociología Aplicada',
+      'Técnico/a Superior en Prevención de Riesgos Laborales-Higiene Industrial',
+      'Técnico/a Superior en Prevención de Riesgos Laborales-Seguridad en el Trabajo',
+      'Trabajador/a Social',
+    ],
+  ),
+  GroupSection(
+    title: 'C1 Sanitario',
+    groupNames: [
+      'Técnico/a Especialista en Anatomía Patológica',
+      'Técnico/a Especialista Dietética y Nutrición',
+      'Técnico/a Especialista en Documentación Sanitaria',
+      'Técnico/a Especialista en Laboratorio',
+      'Técnico/a Especialista en Medicina Nuclear',
+      'Técnico/a Especialista en Radiodiagnóstico',
+      'Técnico/a Especialista en Radioterapia',
+    ],
+  ),
+  GroupSection(
+    title: 'C2 Sanitario',
+    groupNames: [
+      'Técnico/a en Cuidados Auxiliares de Enfermería',
+      'Técnico/a en Farmacia',
+    ],
+  ),
+  GroupSection(
+    title: 'C1 GyS',
+    groupNames: [
+      'Administrativo/a',
+      'Técnico/a Especialista en Informática',
+      'Técnico/a Superior en Alojamiento',
+      'Técnico/a Especialista en Mantenimiento de Edificios e Instalaciones Industriales',
+      'Técnico/a Especialista en Electromedicina',
+      'Técnico/a Intermedio/a en Prevención de Riesgos Laborales',
+    ],
+  ),
+  GroupSection(
+    title: 'C2 GyS',
+    groupNames: [
+      'Auxiliar Administrativo/a',
+      'Celador/a Conductor/a',
+      'Cocinero/a',
+      'Personal de Oficio Costurero/a',
+      'Monitor',
+      'Personal de oficio Peluquero/a',
+      'Telefonista',
+      'Técnico/a de Mantenimiento Acabados de Construcción',
+      'Técnico/a de Mantenimiento de Madera y Mueble',
+      'Técnico/a de Mantenimiento Obras de Albañilería',
+    ],
+  ),
+  GroupSection(
+    title: 'Grupo E',
+    groupNames: [
+      'Celador/a',
+      'Limpiador/a',
+      'Personal Lavandería - Planchado',
+      'Peón',
+      'Pinche',
+    ],
+  ),
+  GroupSection(
+    title: 'Grupo A4',
+    groupNames: [
+      'Veterinario/a',
+    ],
+  ),
+];
+
+/// Devuelve el título de la sección de un grupo, o 'Otros' si no encaja.
+String sectionOf(Group g) {
+  var key = normalizeTerm(g.name);
+  final alias = _aliasByKey[key];
+  if (alias != null) key = normalizeTerm(alias);
+  for (final s in groupSections) {
+    for (final n in s.groupNames) {
+      if (normalizeTerm(n) == key) return s.title;
+    }
+  }
+  return 'Otros';
+}
+
+/// Agrupa los grupos por sección, en el orden de groupSections y con 'Otros'
+/// al final si hay alguno. No incluye la entrada "Todas las categorías":
+/// esa la añade cada pantalla si quiere mostrarla.
+Map<String, List<Group>> groupBySection(List<Group> groups) {
+  final out = <String, List<Group>>{};
+  for (final s in groupSections) {
+    out[s.title] = <Group>[];
+  }
+  for (final g in groups) {
+    final t = sectionOf(g);
+    out.putIfAbsent(t, () => <Group>[]).add(g);
+  }
+  out.removeWhere((_, v) => v.isEmpty);
+  return out;
+}
+
+
+===== lib\features\groups\group_model.dart =====
+// lib/features/groups/group_model.dart
+import 'group_renames.dart';
+
+class Group {
+  const Group({
+    required this.id,
+    required this.name,
+    this.areas = const [],
+    this.centers = const [],
+    this.categories = const [],
+    this.links = const [],
+    this.telegramChatId = '',
+    this.inviteLink = '',
+    this.legacy = false,
+  });
+
+  final String id;
+  final String name;
+
+  /// Ámbito: Hospitalaria o Primaria (vacío = cualquiera).
+  final List<String> areas;
+
+  /// Centros del censo AGS Sur (vacío = cualquiera).
+  final List<String> centers;
+
+  /// Categorías del censo, principal o secundaria (vacío = cualquiera).
+  final List<String> categories;
+
+  /// Vinculaciones del censo: FIJO, INTERINO, DESEMPLEADO... (vacío = cualquiera).
+  final List<String> links;
+
+  /// ID del canal de Telegram (ej: -1001234567890 o @micanal)
+  final String telegramChatId;
+
+  /// Enlace de invitación del canal (ej: https://t.me/+abc...)
+  final String inviteLink;
+
+  /// Guardado con el formato antiguo: no recibe a nadie hasta guardarlo de nuevo.
+  final bool legacy;
+
+  /// Sin filtros: incluye a todos los afiliados activos.
+  bool get coversAll =>
+      !legacy &&
+      areas.isEmpty &&
+      centers.isEmpty &&
+      categories.isEmpty &&
+      links.isEmpty;
+
+  factory Group.fromJson(String id, Map<String, dynamic> json) {
+    List<String> strings(dynamic v) =>
+        v is List ? v.whereType<String>().toList() : <String>[];
+    final old =
+        json.containsKey('criteria') &&
+        !json.containsKey('categories') &&
+        !json.containsKey('centers');
+    return Group(
+      id: id,
+      name: (json['name'] as String?) ?? '(sin nombre)',
+      areas: strings(json['areas']),
+      centers: strings(json['centers']),
+      categories: renameCategories(strings(json['categories'])),
+      links: strings(json['links']),
+      telegramChatId: (json['telegramChatId'] as String?) ?? '',
+      inviteLink: (json['inviteLink'] as String?) ?? '',
+      legacy: old,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'areas': areas,
+    'centers': centers,
+    'categories': categories,
+    'links': links,
+    'telegramChatId': telegramChatId,
+    'inviteLink': inviteLink,
+  };
+}
+
+===== lib\features\groups\group_terms.dart =====
+// lib/features/groups/group_terms.dart
+import 'group_model.dart';
+
+/// Minúsculas y sin tildes, para comparar textos.
+String normalizeTerm(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const to = 'aaaaeeeeiiiioooouuuun';
+  var r = s.toLowerCase().trim();
+  for (var i = 0; i < from.length; i++) {
+    r = r.replaceAll(from[i], to[i]);
+  }
+  return r.replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// Palabras sueltas, sin tildes ni signos, separadas por un espacio.
+String termWords(String s) =>
+    normalizeTerm(s).replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+/// Palabras demasiado genéricas para identificar un grupo por sí solas.
+const _stopWords = {
+  'hospital', 'centro', 'salud', 'tecnico', 'tecnica', 'personal',
+  'grupo', 'para', 'sevilla', 'unidad', 'servicio', 'general',
+  'todos', 'todas',
+};
+
+/// Lo que identifica a un grupo en un cartel: su nombre, ámbito, centros y
+/// categorías, enteros y palabra a palabra (mínimo 4 letras, sin genéricas).
+/// El grupo que incluye a todos no se propone nunca por el texto.
+Set<String> termsOf(Group g) {
+  if (g.coversAll || g.legacy) return {};
+  final all = <String>[g.name, ...g.areas, ...g.centers, ...g.categories];
+  final out = <String>{};
+  for (final raw in all) {
+    final t = termWords(raw);
+    if (t.length >= 3) out.add(t);
+    for (final w in t.split(' ')) {
+      if (w.length >= 4 && !_stopWords.contains(w)) out.add(w);
+    }
+  }
+  return out;
+}
+
+===== lib\features\groups\desired_groups.dart =====
+// lib/features/groups/desired_groups.dart
+
+/// Grupos de difusión deseados: nombre del grupo -> categorías del censo que
+/// lo forman. Si la lista va vacía, el criterio es el propio nombre
+/// (aún no hay nadie con esa categoría en el censo).
+const Map<String, List<String>> desiredGroups = {
+  // Facultativos y médicos
+  'FEA Alergología': [],
+  'FEA Anatomía Patológica': [],
+  'FEA Anestesiología y Reanimación': [],
+  'FEA Angiología y Cirugía Vascular': [],
+  'FEA Aparato Digestivo': [],
+  'FEA Cardiología': ['FEA CARDIOLOGIA'],
+  'FEA Cirugía Cardiovascular': [],
+  'FEA Cirugía General y Aparato Digestivo': [],
+  'FEA Cirugía Oral y Maxilofacial': [],
+  'FEA Cirugía Ortopédica y Traumatología': [],
+  'FEA Cirugía Pediátrica': [],
+  'FEA Cirugía Plástica, Estética y Reparadora': [],
+  'FEA Cirugía Torácica': [],
+  'FEA Dermatología Médico Quirúrgica y Venerología': [],
+  'FEA Endocrinología y Nutrición': [],
+  'FEA Farmacia Hospitalaria': [],
+  'FEA Farmacología Clínica': [],
+  'FEA Hematología y Hemoterapia': [],
+  'FEA Inmunología': [],
+  'FEA Laboratorio Clínico': [],
+  'FEA Medicina Física y Rehabilitación': ['FEA REHABILITACION'],
+  'FEA Medicina Intensiva': [],
+  'FEA Medicina Interna': [],
+  'FEA Medicina Nuclear': [],
+  'FEA Medicina Preventiva': [],
+  'FEA Microbiología y Parasitología': [],
+  'FEA Nefrología': [],
+  'FEA Neumología': [],
+  'FEA Neurocirugía': [],
+  'FEA Neurofisiología Clínica': [],
+  'FEA Neurología': [],
+  'FEA Obstetricia y Ginecología': [],
+  'FEA Oftalmología': ['FEA OFTALMOLOGIA'],
+  'FEA Oncología Médica': [],
+  'FEA Oncología Radioterápica': [],
+  'FEA Otorrinolaringología': [],
+  'FEA Pediatría': ['FEA PEDIATRIA'],
+  'FEA Psicología Clínica': ['FEA PSICOLOGIA', 'PSICOLOGO/A'],
+  'FEA Psiquiatría': [],
+  'FEA Radio Farmacia': [],
+  'FEA Radiodiagnóstico': ['FEA RADIOLOGIA'],
+  'FEA Radiofísica Hospitalaria': [],
+  'FEA Reumatología': [],
+  'FEA Urología': ['FEA UROLOGIA'],
+  'Medicina de recursos avanzados de cuidados paliativos': [],
+  'Médico/a de Admisión y Documentación Clínica': [],
+  'Médico/a del Trabajo': [],
+  'Médico/a Familia': ['MEDICO DE FAMILIA'],
+  'Odonto-estomatólogo/a de Atención Primaria': ['ODONTOLOGO'],
+  'Pediatra de Atención Primaria': [],
+  'Epidemiólogo/a Atención Primaria': ['EPIDEM. A.P.'],
+  'Farmacéutico Atención Primaria': [],
+  'Técnico/a Superior en Nutrición y Control de Alimentos': [],
+  // Sanitario - Diplomado
+  'Enfermero/a': ['ENFERMERA', 'ENFERMERO/A'],
+  'Enfermero/a Especialista en Enfermería del Trabajo': [],
+  'Enfermero/a Especialista en Enfermería de Salud Mental': [],
+  'Enfermero/a Especialista en Enfermería Obstétrico-Ginecológica (Matrón/a)': [],
+  'Enfermero/a Especialista en Enfermería familiar y comunitaria': [],
+  'Enfermero/a Especialista en Enfermería Pediátrica': [],
+  'Fisioterapeuta': [],
+  'Logopeda': ['LOGOPEDA'],
+  'Podólogo/a': [],
+  'Terapeuta Ocupacional': ['TERAPEUTA OCUPACIONAL', 'TERAP OCUPACIONAL'],
+  // Sanitario - Formación Profesional
+  'Técnico/a Especialista en Anatomía Patológica': ['TEC. ANATOMIA PATOLOGICA'],
+  'Técnico/a Especialista Dietética y Nutrición': [],
+  'Técnico/a Especialista en Documentación Sanitaria': ['TEC. DOCUMENTACION'],
+  'Técnico/a Especialista en Laboratorio': ['TEC. LABORATORIO'],
+  'Técnico/a Especialista en Medicina Nuclear': [],
+  'Técnico/a Especialista en Radiodiagnóstico': ['TEC. RX'],
+  'Técnico/a Especialista en Radioterapia': [],
+  'Técnico/a en Cuidados Auxiliares de Enfermería': ['TCAE'],
+  'Técnico/a en Farmacia': ['TEC. FARMACIA'],
+  // Gestión y Servicios - Licenciados
+  'Ingeniero/a Superior': [],
+  'Técnico/a Función Administrativa': [],
+  'Técnico/a Gestión Documental, Biblioteca y Archivo': [],
+  'Téc. Salud Educación para la Salud y Participación Comunitaria': [
+    'EDUCACION PARA LA SALUD',
+  ],
+  'Téc. Salud Sanidad Ambiental': [],
+  // Gestión y Servicios - Diplomado
+  'Ingeniero/a Técnico/a': ['INGENIERO TECNICO'],
+  'Técnico/a Medio Función Administrativa': [
+    'TECNICO MEDIO EN FUNCION ADMINISTRATIVA',
+  ],
+  'Técnico/a de Promoción en Donación de Sangre': [],
+  'Técnico/a Superior en Prevención de Riesgos Laborales-Ergonomía y Psicosociología Aplicada': [],
+  'Técnico/a Superior en Prevención de Riesgos Laborales-Higiene Industrial': [],
+  'Técnico/a Superior en Prevención de Riesgos Laborales-Seguridad en el Trabajo': [],
+  'Trabajador/a Social': ['TRABAJADOR/A SOCIAL', 'TRABAJADOR SOCIAL'],
+  // Gestión y Servicios - Formación Profesional
+  'Administrativo/a': ['ADMINISTRATIVO'],
+  'Auxiliar Administrativo/a': ['AUX. ADMINISTRATIVO'],
+  'Celador/a Conductor/a': ['CELADOR CONDUCTOR'],
+  'Cocinero/a': ['COCINERO/A'],
+  'Personal de Oficio Costurero/a': [],
+  'Monitor': ['MONITOR'],
+  'Personal de Oficio Peluquero/a': [],
+  'Técnico/a Especialista en Informática': ['TEC. INFORMATICA'],
+  'Técnico/a Superior en Alojamiento': ['TEC. ALOJAMIENTO'],
+  'Telefonista': ['TELEFONISTA'],
+  'Técnico/a Especialista en Mantenimiento de Edificios e Instalaciones Industriales': ['TEC. MANTENIMIENTO'],
+  'Técnico/a Especialista en Electromedicina': [],
+  'Técnico/a Intermedio/a en Prevención de Riesgos Laborales': [],
+  // Gestión y Servicios - Otro personal
+  'Celador/a': ['CELADOR'],
+  'Limpiador/a': ['LIMPIADOR/A'],
+  'Personal Lavandería - Planchado': ['LAVANDERIA Y PLANCHADO'],
+  'Peón': ['PEON'],
+  'Pinche': ['PINCHE'],
+  'Veterinario/a': ['VETERINARIO'],
+};
+
+===== lib\features\groups\groups_repository.dart =====
+// lib/features/groups/groups_repository.dart
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'group_model.dart';
+
+class GroupsRepository {
+  final _col = FirebaseFirestore.instance.collection('groups');
+
+  Stream<List<Group>> watchAll() => _col
+      .orderBy('name')
+      .snapshots()
+      .map((s) => s.docs.map((d) => Group.fromJson(d.id, d.data())).toList());
+
+  Future<void> save(Group g) async {
+    if (g.id.isEmpty) {
+      await _col.add(g.toJson());
+    } else {
+      await _col.doc(g.id).set(g.toJson());
+    }
+  }
+
+  /// Crea varios grupos nuevos de golpe (por tandas de 400).
+  Future<void> saveMany(List<Group> groups) async {
+    for (var i = 0; i < groups.length; i += 400) {
+      final batch = FirebaseFirestore.instance.batch();
+      for (final g in groups.skip(i).take(400)) {
+        batch.set(_col.doc(), g.toJson());
+      }
+      await batch.commit();
+    }
+  }
+
+  Future<void> delete(String id) => _col.doc(id).delete();
+}
+
+===== lib\features\channels\channel_sender.dart =====
+// lib/features/channels/channel_sender.dart
+import 'dart:typed_data';
+
+class Attachment {
+  const Attachment({required this.name, required this.bytes});
+
+  final String name;
+  final Uint8List bytes;
+
+  bool get isImage {
+    final n = name.toLowerCase();
+    return n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.png');
+  }
+}
+
+class OutgoingMessage {
+  const OutgoingMessage({required this.text, this.attachments = const []});
+
+  final String text;
+  final List<Attachment> attachments;
+}
+
+class SendResult {
+  const SendResult.ok()
+      : ok = true,
+        error = null;
+  const SendResult.fail(this.error) : ok = false;
+
+  final bool ok;
+  final String? error;
+}
+
+abstract class ChannelSender {
+  Future<SendResult> send(OutgoingMessage message, String destination);
+}
+
+===== lib\features\channels\telegram_sender.dart =====
+// lib/features/channels/telegram_sender.dart
+import 'package:dio/dio.dart';
+
+import 'channel_sender.dart';
+
+const telegramMaxText = 4096;
+const telegramMaxCaption = 1024;
+const telegramMaxFile = 50 * 1024 * 1024;
+const _telegramMaxPhoto = 10 * 1024 * 1024;
+
+class TelegramSender implements ChannelSender {
+  TelegramSender(this._token, {Dio? dio}) : _dio = dio ?? Dio();
+
+  final String _token;
+  final Dio _dio;
+
+  Future<SendResult> _call(String method, Object data) async {
+    try {
+      await _dio.post(
+        'https://api.telegram.org/bot$_token/$method',
+        data: data,
+      );
+      return const SendResult.ok();
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      final desc = body is Map ? body['description'] : null;
+      return SendResult.fail(
+        desc is String
+            ? 'Telegram: $desc'
+            : 'No se pudo conectar con Telegram.',
+      );
+    } catch (_) {
+      return const SendResult.fail('Error inesperado al enviar.');
+    }
+  }
+
+  Future<SendResult> _sendFile(String chat, Attachment file, String? caption) {
+    final isPhoto = file.isImage && file.bytes.length <= _telegramMaxPhoto;
+    final form = FormData.fromMap({
+      'chat_id': chat,
+      'caption': ?caption,
+      (isPhoto ? 'photo' : 'document'): MultipartFile.fromBytes(
+        file.bytes,
+        filename: file.name,
+      ),
+    });
+    return _call(isPhoto ? 'sendPhoto' : 'sendDocument', form);
+  }
+
+  @override
+  Future<SendResult> send(OutgoingMessage message, String destination) async {
+    final text = message.text.trim();
+    final chat = destination.trim();
+    final files = message.attachments;
+    if (_token.isEmpty) return const SendResult.fail('Falta el token del bot.');
+    if (chat.isEmpty) {
+      return const SendResult.fail('El grupo no tiene canal de Telegram.');
+    }
+    if (text.length > telegramMaxText) {
+      return SendResult.fail(
+        'El texto supera $telegramMaxText caracteres (${text.length}).',
+      );
+    }
+    if (files.isEmpty) {
+      if (text.isEmpty) return const SendResult.fail('El mensaje está vacío.');
+      return _call('sendMessage', {'chat_id': chat, 'text': text});
+    }
+    for (final f in files) {
+      if (f.bytes.length > telegramMaxFile) {
+        return SendResult.fail('${f.name} supera 50 MB.');
+      }
+    }
+    final useCaption = text.isNotEmpty && text.length <= telegramMaxCaption;
+    for (var i = 0; i < files.length; i++) {
+      final caption = (i == 0 && useCaption) ? text : null;
+      final r = await _sendFile(chat, files[i], caption);
+      if (!r.ok) {
+        return SendResult.fail('${files[i].name}: ${r.error}');
+      }
+    }
+    if (text.isNotEmpty && !useCaption) {
+      return _call('sendMessage', {'chat_id': chat, 'text': text});
+    }
+    return const SendResult.ok();
+  }
+}
+
+
+===== lib\features\settings\bot_token_store.dart =====
+// lib/features/settings/bot_token_store.dart
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+class BotTokenStore {
+  static const _key = 'telegram_bot_token';
+  static const _chatKey = 'telegram_test_chat';
+  final _storage = const FlutterSecureStorage();
+
+  Future<String> read() async => (await _storage.read(key: _key)) ?? '';
+
+  /// Un token vacío nunca se guarda, para no machacar el bueno.
+  Future<bool> save(String token) async {
+    final t = token.trim();
+    if (t.isEmpty) return false;
+    await _storage.write(key: _key, value: t);
+    return true;
+  }
+
+  Future<String> readChat() async => (await _storage.read(key: _chatKey)) ?? '';
+
+  Future<void> saveChat(String chat) =>
+      _storage.write(key: _chatKey, value: chat.trim());
+}
+

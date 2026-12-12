@@ -33,7 +33,6 @@ List<CensusPerson> applyFilters(
       if (!e.value.contains(filterValueOf(p, e.key))) return false;
     }
     if (tokens.isEmpty) return true;
-    final hay = '${foldText(p.name)} ${foldText(p.dni)}';
-    return tokens.every(hay.contains);
+    return matchesQuery(p, query, tokens);
   }).toList();
 }

@@ -182,7 +182,7 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
                   controller: _ctrl,
                   onChanged: _onChanged,
                   decoration: InputDecoration(
-                    hintText: 'Buscar en las tres listas (nombre o DNI)',
+                    hintText: 'Buscar en las tres listas (nombre, DNI o teléfono)',
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                     suffixIcon: _query.isEmpty

@@ -31,6 +31,8 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
   String _sort = CensusKeys.name;
 
   bool get _isAgsSur => widget.source.sheetId == censusSources.first.sheetId;
+  bool _esActivoAgs(CensusPerson p) =>
+      p.get(CensusKeys.center).trim().toUpperCase() != 'DESEMPLEADOS';
 
   @override
   void initState() {
@@ -70,7 +72,7 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
     final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
     final scope = [
       for (final p in s.people)
-        if (p.isActive == (_tabs.index == 0)) p,
+        if (!_isAgsSur || _esActivoAgs(p) == (_tabs.index == 0)) p,
     ];
     final results = sortPeople(applyFilters(scope, _query, _filters), _sort);
     final loaded = s.people.isNotEmpty;
@@ -78,13 +80,13 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.source.title),
-        bottom: TabBar(
+        bottom: !_isAgsSur ? null : TabBar(
           controller: _tabs,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
           labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-          tabs: const [Tab(text: 'Activos en AGS'), Tab(text: 'Fuera de AGS')],
+          tabs: const [Tab(text: 'Activos'), Tab(text: 'No activos')],
         ),
         actions: [
           IconButton(

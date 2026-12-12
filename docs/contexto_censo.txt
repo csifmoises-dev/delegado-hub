@@ -1,0 +1,1324 @@
+
+===== lib\features\census\census_google.dart =====
+// lib/features/census/census_google.dart
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:googleapis/sheets/v4.dart';
+import 'package:googleapis_auth/googleapis_auth.dart';
+
+import 'census_person.dart';
+import 'census_proxy.dart';
+import 'census_search.dart';
+import 'google_client.dart';
+
+export 'google_client.dart' show hasGoogleSession, signOutGoogle;
+
+Future<T> _withClient<T>(
+  Future<T> Function(AuthClient) job, {
+  bool resetOnError = true,
+}) async {
+  Future<T> once() async {
+    final c = await googleClient();
+    try {
+      return await job(c);
+    } finally {
+      c.close();
+    }
+  }
+
+  try {
+    return await once();
+  } on StateError {
+    rethrow;
+  } catch (e) {
+    final authFailed =
+        e is AccessDeniedException || '$e'.contains('invalid_grant');
+    if (!authFailed || !resetOnError || !await hasGoogleSession()) rethrow;
+    await signOutGoogle();
+    return once();
+  }
+}
+
+Future<List<List<Object?>>> fetchCensusRows(
+  String sheetId, {
+  bool background = false,
+}) async {
+  try {
+    return await fetchRowsProxy(sheetId);
+  } catch (_) {
+    if (kIsWeb) rethrow;
+  }
+  return _withClient((c) async {
+    final r = await SheetsApi(c).spreadsheets.values.get(sheetId, 'A:Z');
+    return r.values ?? [];
+  }, resetOnError: !background);
+}
+
+Future<void> _writeDirect(String sheetId, Map<String, String> cells) {
+  return _withClient((c) async {
+    await SheetsApi(c).spreadsheets.values.batchUpdate(
+      BatchUpdateValuesRequest(
+        valueInputOption: 'RAW',
+        data: [
+          for (final e in cells.entries)
+            ValueRange(
+              range: e.key,
+              values: [
+                [e.value],
+              ],
+            ),
+        ],
+      ),
+      sheetId,
+    );
+  });
+}
+
+/// Guarda la ficha y devuelve los avisos (duplicados, bajas, fallos de contactos).
+Future<List<String>> saveCensusRow(
+  String sheetId,
+  CensusPerson p,
+  Map<String, String> changes,
+) async {
+  final rows = await fetchCensusRows(sheetId);
+  final h = rows.indexWhere((r) => r.any((x) => foldText('$x') == 'dni'));
+  if (h < 0) throw StateError('No encuentro la cabecera del censo');
+  final cols = <String, int>{};
+  for (var j = 0; j < rows[h].length; j++) {
+    cols[foldText('${rows[h][j]}').toUpperCase()] = j;
+  }
+  final dniCol = cols[CensusKeys.dni] ?? 0;
+  String dniAt(int i) => i < rows.length && dniCol < rows[i].length
+      ? '${rows[i][dniCol]}'.trim()
+      : '';
+  var target = (p.row > h && dniAt(p.row) == p.dni) ? p.row : -1;
+  if (target < 0 && p.dni.isNotEmpty) {
+    for (var i = h + 1; i < rows.length; i++) {
+      if (dniAt(i) == p.dni) {
+        target = i;
+        break;
+      }
+    }
+  }
+  if (target < 0) {
+    throw StateError('No encuentro a esta persona en la hoja. Recarga.');
+  }
+  final cells = <String, String>{};
+  changes.forEach((key, value) {
+    final j = cols[key];
+    if (j == null) return;
+    cells['${String.fromCharCode(65 + j)}${target + 1}'] = value;
+  });
+  if (cells.isEmpty) throw StateError('Las columnas no existen en la hoja');
+
+  try {
+    return await writeCellsProxy(sheetId, cells);
+  } catch (_) {
+    if (kIsWeb) rethrow;
+  }
+  await _writeDirect(sheetId, cells);
+  return const [
+    'Guardado, pero NO se ha pasado a contactos (no hay conexión con el script).',
+  ];
+}
+
+
+===== lib\features\census\census_proxy.dart =====
+// lib/features/census/census_proxy.dart
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
+
+const _url =
+    'https://script.google.com/macros/s/AKfycbxe6YelenU5E24Vs5Ddj8u-hT3Xtd9sBiiIC3WIVlGwrCTIMc4Pdco3Hzdvs_3pLyJOKQ/exec';
+
+const _limit = Duration(seconds: 60);
+
+Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
+  try {
+    return await _once(body);
+  } on StateError {
+    rethrow;
+  } catch (_) {
+    try {
+      return await _once(body);
+    } on StateError {
+      rethrow;
+    } catch (e) {
+      throw StateError('Sin conexión con el censo (v6, ${e.runtimeType}).');
+    }
+  }
+}
+
+Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
+  final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+  if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
+  // Sin cabeceras propias: así la petición es "simple" y el navegador
+  // no pide comprobación CORS previa.
+  var r = await http
+      .post(Uri.parse(_url), body: jsonEncode({...body, 'idToken': token}))
+      .timeout(
+        _limit,
+        onTimeout: () =>
+            throw StateError('El censo tarda demasiado en responder (v6).'),
+      );
+  // En Windows/Android la redirección de Apps Script (302) no se sigue sola
+  // tras un POST: se lee la respuesta con GET en la dirección indicada.
+  var saltos = 0;
+  while ({301, 302, 303, 307, 308}.contains(r.statusCode) && saltos < 5) {
+    final loc = r.headers['location'];
+    if (loc == null || loc.isEmpty) break;
+    r = await http.get(Uri.parse(loc)).timeout(
+      _limit,
+      onTimeout: () =>
+          throw StateError('El censo tarda demasiado en responder (v6).'),
+    );
+    saltos++;
+  }
+  final raw = utf8.decode(r.bodyBytes);
+  if (!raw.trimLeft().startsWith('{')) {
+    throw StateError(
+      'El script no devolvió datos (v6, código ${r.statusCode}). '
+      'Revisa que la implementación tenga acceso para "Cualquier usuario".',
+    );
+  }
+  final json = jsonDecode(raw) as Map<String, dynamic>;
+  if (json['ok'] != true) throw StateError('${json['error']}');
+  return json;
+}
+
+Future<List<List<Object?>>> fetchRowsProxy(String sheetId) async {
+  final json = await _call({'action': 'read', 'sheetId': sheetId});
+  final values = (json['values'] as List?) ?? [];
+  return [for (final r in values) List<Object?>.from(r as List)];
+}
+
+/// Guarda las celdas y devuelve los avisos de contactos (duplicados, bajas...).
+Future<List<String>> writeCellsProxy(
+  String sheetId,
+  Map<String, String> cells,
+) async {
+  final json = await _call({
+    'action': 'write',
+    'sheetId': sheetId,
+    'changes': [
+      for (final e in cells.entries) {'range': e.key, 'value': e.value},
+    ],
+  });
+  return _avisos(json);
+}
+
+/// Listas cerradas (categoría, vinculación, centro) del censo AGS Sur.
+Future<Map<String, List<String>>> fetchListsProxy(String sheetId) async {
+  final json = await _call({'action': 'lists', 'sheetId': sheetId});
+  return _listas(json);
+}
+
+/// Valores añadidos a mano (pestaña LISTAS del censo AGS Sur).
+Future<Map<String, List<String>>> fetchSavedListsProxy(String sheetId) async {
+  final json = await _call({'action': 'savedLists', 'sheetId': sheetId});
+  return _listas(json);
+}
+
+/// Guarda un valor nuevo en la pestaña LISTAS.
+Future<void> addValueProxy(String sheetId, String field, String value) async {
+  await _call({
+    'action': 'addValue',
+    'sheetId': sheetId,
+    'field': field,
+    'value': value,
+  });
+}
+
+/// Crea una persona nueva en AGS Sur y devuelve los avisos.
+Future<List<String>> addPersonProxy(
+  String sheetId,
+  Map<String, String> fields,
+) async {
+  final json = await _call({
+    'action': 'add',
+    'sheetId': sheetId,
+    'fields': fields,
+  });
+  return _avisos(json);
+}
+
+Map<String, List<String>> _listas(Map<String, dynamic> json) {
+  final raw = (json['listas'] as Map?) ?? {};
+  return {
+    for (final e in raw.entries)
+      '${e.key}': [for (final x in e.value as List) '$x'],
+  };
+}
+
+/// Da de baja a una persona (FIN_CONTRATO, FUERA_AGS o DESAFILIADO).
+Future<List<String>> bajaPersonaProxy(
+  String sheetId,
+  String phone,
+  String name,
+  String tipo,
+  String centro,
+) async {
+  final json = await _call({
+    'action': 'baja',
+    'sheetId': sheetId,
+    'tel': phone,
+    'name': name,
+    'tipo': tipo,
+    'centro': centro,
+  });
+  return _avisos(json);
+}
+
+/// Lee la pestaña DESAFILIADOS del censo AGS Sur.
+Future<List<List<Object?>>> fetchDesafRowsProxy(String sheetId) async {
+  final json = await _call({'action': 'readDesaf', 'sheetId': sheetId});
+  final values = (json['values'] as List?) ?? [];
+  return [for (final r in values) List<Object?>.from(r as List)];
+}
+
+/// Recupera a un desafiliado. El centro vacío conserva el que tenía.
+Future<List<String>> recuperarPersonaProxy(
+  String sheetId,
+  String phone,
+  String name,
+  String centro,
+) async {
+  final json = await _call({
+    'action': 'recuperar',
+    'sheetId': sheetId,
+    'tel': phone,
+    'name': name,
+    'centro': centro,
+  });
+  return _avisos(json);
+}
+
+List<String> _avisos(Map<String, dynamic> json) {
+  final avisos = (json['avisos'] as List?) ?? [];
+  return [for (final a in avisos) '$a'];
+}
+/// Elimina a una persona del censo AGS Sur (y de contactos y agenda).
+Future<List<String>> deletePersonProxy(
+  String sheetId,
+  int row,
+  String dni,
+  String phone,
+  String name,
+) async {
+  final json = await _call({
+    'action': 'eliminarTodo',
+    'sheetId': sheetId,
+    'row': row,
+    'dni': dni,
+    'tel': phone,
+    'name': name,
+  });
+  return _avisos(json);
+}
+
+===== lib\features\census\census_form_page.dart =====
+import 'census_official.dart';
+// lib/features/census/census_form_page.dart
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_form_widgets.dart';
+import 'census_lists.dart';
+import 'census_multi_field.dart';
+import 'census_options.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_proxy.dart';
+import 'census_source.dart';
+
+String _two(int n) => n.toString().padLeft(2, '0');
+String _date(DateTime d) => '${_two(d.day)}/${_two(d.month)}/${d.year}';
+String _stamp(DateTime d) => '${_date(d)} ${_two(d.hour)}:${_two(d.minute)}';
+
+String _last9(String s) {
+  final d = s.replaceAll(RegExp(r'\D'), '');
+  return d.length >= 9 ? d.substring(d.length - 9) : '';
+}
+
+class CensusFormPage extends ConsumerStatefulWidget {
+  const CensusFormPage({super.key, required this.person, required this.source});
+
+  final CensusPerson person;
+  final CensusSource source;
+
+  @override
+  ConsumerState<CensusFormPage> createState() => _CensusFormPageState();
+}
+
+class _CensusFormPageState extends ConsumerState<CensusFormPage> {
+  static const _selKeys = [
+    CensusKeys.category,
+    CensusKeys.link,
+    CensusKeys.center,
+    CensusKeys.service,
+    CensusKeys.status,
+    CensusKeys.bajaReason,
+  ];
+  // Valores nuevos que se guardan en la pestaña LISTAS (la categoría no:
+  // solo existe la lista oficial de los grupos).
+  static const _listKeys = {
+    CensusKeys.link,
+    CensusKeys.center,
+    CensusKeys.service,
+  };
+
+  late final _name = TextEditingController(text: widget.person.name);
+  late final _dni = TextEditingController(text: widget.person.dni);
+  late final _phone = TextEditingController(text: widget.person.phone);
+  late final _email = TextEditingController(text: widget.person.email);
+  late final Map<String, String> _sel = {
+    for (final k in _selKeys)
+      k: (k == CensusKeys.status && widget.person.get(k).isEmpty) ? 'ACTIVO' : widget.person.get(k),
+  };
+  late List<String> _extra = [...widget.person.secondary];
+  late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
+  Map<String, List<String>> _saved = {};
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    loadSavedLists(widget.source.sheetId).then((m) {
+      if (mounted) setState(() => _saved = m);
+    });
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _dni.dispose();
+    _phone.dispose();
+    _email.dispose();
+    super.dispose();
+  }
+
+  List<CensusPerson> get _people =>
+      ref.read(censusProviderFor(widget.source)).people;
+
+  bool get _isSmall => widget.source.sheetId == censusSources.first.sheetId;
+
+  /// Lista oficial de categorías (los grupos). Vacía si no ha llegado.
+  List<String> get _official {
+    final s = _saved[CensusKeys.category] ?? const <String>[];
+    return s.isNotEmpty ? mergeOptions(s, const []) : kCategoriasOficiales;
+  }
+
+  /// Secundarias elegidas, sin la que ya sea la principal.
+  List<String> get _extraClean {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    return [
+      for (final v in _extra)
+        if (v.toLowerCase() != main) v,
+    ];
+  }
+
+  List<String> get _extraOptions {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    final official = _official;
+    final all = official.isNotEmpty
+        ? official
+        : mergeOptions([
+            ...optionsFor(_people, CensusKeys.category),
+            for (final p in _people) ...p.secondary,
+          ], const []);
+    return [
+      for (final v in all)
+        if (v.toLowerCase() != main) v,
+    ];
+  }
+
+  String _original(String key) => key == CensusKeys.categoryExtra
+      ? joinCategories(widget.person.secondary)
+      : widget.person.get(key);
+
+  void _setStatus(String v) {
+    setState(() {
+      _sel[CensusKeys.status] = v;
+      if (v == 'BAJA') {
+        if (_bajaDate.isEmpty) _bajaDate = _date(DateTime.now());
+      } else {
+        _sel[CensusKeys.bajaReason] = '';
+        _bajaDate = '';
+      }
+    });
+  }
+
+  Map<String, String> _values() => {
+    CensusKeys.name: _name.text.trim(),
+    CensusKeys.dni: _dni.text.trim().toUpperCase(),
+    CensusKeys.phone: _phone.text.replaceAll(RegExp(r'\s'), ''),
+    CensusKeys.email: _email.text.trim(),
+    if (widget.person.hasExtraColumn)
+      CensusKeys.categoryExtra: joinCategories(_extraClean),
+    ..._sel,
+    CensusKeys.bajaDate: _bajaDate,
+  };
+
+  String? _validate(Map<String, String> v) {
+    if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre y apellidos';
+    final ph = v[CensusKeys.phone]!;
+    if (ph.isEmpty) return 'Falta el teléfono';
+    if (!RegExp(r'^\d{9}$').hasMatch(ph)) {
+      return 'El teléfono debe tener 9 dígitos';
+    }
+    final dupPhone = _people.where(
+      (x) => x.row != widget.person.row && _last9(x.phone) == ph,
+    );
+    if (dupPhone.isNotEmpty) {
+      return 'Ese teléfono ya lo tiene: ${dupPhone.first.name}';
+    }
+    final dni = v[CensusKeys.dni]!;
+    if (dni.isNotEmpty) {
+      final dup = _people.any(
+        (x) => x.row != widget.person.row && x.dni.toUpperCase() == dni,
+      );
+      if (dup) return 'Ya existe otra persona con ese DNI';
+    }
+    final em = v[CensusKeys.email]!;
+    if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
+    return null;
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar definitivamente'),
+        content: Text(
+          '¿Eliminar definitivamente a ${widget.person.name}?\n\n'
+          'Se borra de TODO: AGS Sur, censo general, desafiliados, contactos y agenda. '
+          'No se puede deshacer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar definitivamente'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(widget.source).notifier);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.deletePerson(widget.person);
+      if (ref.read(censusProviderFor(censusSources.last)).people.isNotEmpty) {
+        ref.read(censusProviderFor(censusSources.last).notifier).loadFromGoogle();
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            avisos.isEmpty ? 'Eliminado' : 'Eliminado. ${avisos.join(' ')}',
+          ),
+        ),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo eliminar: $e';
+      });
+    }
+  }
+
+  Future<void> _baja(Map<String, String> changes) async {
+    const propias = {
+      CensusKeys.status,
+      CensusKeys.bajaReason,
+      CensusKeys.bajaDate,
+    };
+    if (changes.keys.any((k) => !propias.contains(k))) {
+      setState(
+        () => _error = 'Guarda primero los demás cambios y después da de baja.',
+      );
+      return;
+    }
+    var tipo = 'FIN_CONTRATO';
+    var centroTxt = '';
+    final res = await showDialog<List<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          Widget opt(String t, String titulo, String sub) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            selected: tipo == t,
+            leading: Icon(
+              tipo == t
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+            ),
+            title: Text(titulo),
+            subtitle: Text(sub),
+            onTap: () => setD(() => tipo = t),
+          );
+          return AlertDialog(
+            title: const Text('Dar de baja'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  opt(
+                    'FIN_CONTRATO',
+                    'Fin de contrato',
+                    'Pasa a DESEMPLEADOS. Sigue activo en el censo y en contactos.',
+                  ),
+                  opt(
+                    'FUERA_AGS',
+                    'Fuera del AGS',
+                    'Sale del censo AGS Sur (pestaña FUERA DEL AGS). Sigue en contactos con nota.',
+                  ),
+                  opt(
+                    'DESAFILIADO',
+                    'Desafiliado',
+                    'Sale del censo (pestaña DESAFILIADOS). En contactos queda con la nota DESAFILIADO.',
+                  ),
+                  if (tipo == 'FUERA_AGS')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextField(
+                        onChanged: (t) => centroTxt = t,
+                        decoration: const InputDecoration(
+                          labelText: 'Centro o motivo (opcional)',
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, [tipo, centroTxt.trim()]),
+                child: const Text('Dar de baja'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (res == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(widget.source).notifier);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.bajaPersona(widget.person, res[0], res[1]);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            avisos.isEmpty ? 'Baja realizada' : 'Baja realizada. ${avisos.join(' ')}',
+          ),
+        ),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo dar de baja: $e';
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    final v = _values();
+    final err = _validate(v);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    final changes = {
+      for (final e in v.entries)
+        if (e.value != _original(e.key)) e.key: e.value,
+    };
+    if (changes.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    if (_sel[CensusKeys.status] == 'BAJA' &&
+        widget.person.get(CensusKeys.status) != 'BAJA') {
+      await _baja(changes);
+      return;
+    }
+    changes[CensusKeys.modified] = _stamp(DateTime.now());
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(censusProviderFor(widget.source).notifier)
+          .savePerson(widget.person, changes);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Guardado en Drive')),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo guardar: $e';
+      });
+    }
+  }
+
+  Future<void> _remember(String key, String v, List<String> current) async {
+    if (!_listKeys.contains(key) || v.isEmpty) return;
+    final known = current.any((o) => o.toLowerCase() == v.toLowerCase());
+    if (known) return;
+    setState(
+      () => _saved = {
+        ..._saved,
+        key: [...(_saved[key] ?? []), v],
+      },
+    );
+    try {
+      await addValueProxy(widget.source.sheetId, key, v);
+    } catch (_) {}
+  }
+
+  Widget _text(
+    String label,
+    TextEditingController c,
+    IconData icon, {
+    TextInputType? type,
+  }) {
+    return TextField(
+      controller: c,
+      keyboardType: type,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon),
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  Widget _opt(
+    String label,
+    String key, {
+    bool allowNew = true,
+    List<String>? fixed,
+  }) {
+    final isCategory = key == CensusKeys.category;
+    final official = isCategory ? _official : const <String>[];
+    final onlyOfficial = isCategory && official.isNotEmpty;
+    final options = onlyOfficial
+        ? official
+        : mergeOptions(
+            fixed ?? optionsFor(_people, key),
+            _saved[key] ?? const [],
+          );
+    return CensusOptionField(
+      label: label,
+      value: _sel[key]!,
+      options: options,
+      allowNew: onlyOfficial ? false : allowNew,
+      onChanged: (v) {
+        setState(() => _sel[key] = v);
+        _remember(key, v, options);
+      },
+    );
+  }
+
+  Widget _extraField() {
+    final options = _extraOptions;
+    return CensusMultiField(
+      label: 'Categorías secundarias',
+      values: _extraClean,
+      options: options,
+      onChanged: (list) {
+        setState(() => _extra = list);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final canSave = ref.watch(
+      censusProviderFor(widget.source).select((s) => s.fromGoogle),
+    );
+    final p = widget.person;
+    final isBaja = _sel[CensusKeys.status] == 'BAJA';
+
+    return Scaffold(
+      appBar: AppBar(title: Text(p.name)),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (!canSave)
+                const CensusSection(
+                  title: 'Solo lectura',
+                  children: [
+                    Text('Censo cargado desde archivo: no se puede guardar.'),
+                  ],
+                ),
+              CensusSection(
+                title: 'Datos personales',
+                children: [
+                  _text('Nombre y apellidos *', _name, Icons.person),
+                  _text(
+                    'Teléfono *',
+                    _phone,
+                    Icons.phone,
+                    type: TextInputType.phone,
+                  ),
+                  _text('DNI (opcional)', _dni, Icons.badge),
+                  _text(
+                    'Correo (opcional)',
+                    _email,
+                    Icons.email,
+                    type: TextInputType.emailAddress,
+                  ),
+                ],
+              ),
+              CensusSection(
+                title: 'Puesto',
+                children: [
+                  _opt('Categoría (principal)', CensusKeys.category),
+                  if (p.hasExtraColumn)
+                    _extraField()
+                  else if (_isSmall)
+                    const Text(
+                      'Falta la columna CATEGORIAS SECUNDARIAS en la hoja.',
+                    ),
+                  _opt('Vinculación', CensusKeys.link),
+                  _opt('Centro de trabajo', CensusKeys.center),
+                  _opt('Servicio', CensusKeys.service),
+                ],
+              ),
+              CensusSection(
+                title: 'Situación',
+                children: [
+                  CensusOptionField(
+                    label: 'Estado',
+                    value: _sel[CensusKeys.status] == 'BAJA' ? 'Baja del AGS' : _sel[CensusKeys.status]!,
+                    options: const ['ACTIVO', 'Baja del AGS'],
+                    allowNew: false,
+                    onChanged: (v) => _setStatus(v == 'Baja del AGS' ? 'BAJA' : v),
+                  ),
+                  if (isBaja && widget.person.get(CensusKeys.status) == 'BAJA') _opt('Motivo de baja', CensusKeys.bajaReason),
+                  if (isBaja) Text(widget.person.get(CensusKeys.status) == 'BAJA' ? 'Fecha de baja: $_bajaDate' : 'Al guardar elegirás el tipo de baja.'),
+                  Text(
+                    'Alta: ${p.get(CensusKeys.altaDate)}\n'
+                    'Última modificación: ${p.get(CensusKeys.modified)}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              if (_isSmall && canSave)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton.icon(
+                    onPressed: _saving ? null : _delete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Eliminar definitivamente'),
+                  ),
+                ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!, style: TextStyle(color: cs.error)),
+                ),
+              FilledButton.icon(
+                onPressed: (_saving || !canSave) ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save),
+                label: const Text('Guardar cambios'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+===== lib\features\census\census_new_page.dart =====
+// lib/features/census/census_new_page.dart
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'census_form_widgets.dart';
+import 'census_multi_field.dart';
+import 'census_official.dart';
+import 'census_options.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_proxy.dart';
+import 'census_source.dart';
+
+String _last9(String s) {
+  final d = s.replaceAll(RegExp(r'\D'), '');
+  return d.length >= 9 ? d.substring(d.length - 9) : '';
+}
+
+class CensusNewPage extends ConsumerStatefulWidget {
+  const CensusNewPage({super.key, required this.source});
+
+  final CensusSource source;
+
+  @override
+  ConsumerState<CensusNewPage> createState() => _CensusNewPageState();
+}
+
+class _CensusNewPageState extends ConsumerState<CensusNewPage> {
+  static const _selKeys = [
+    CensusKeys.category,
+    CensusKeys.link,
+    CensusKeys.center,
+    CensusKeys.service,
+  ];
+
+  final _name = TextEditingController();
+  final _dni = TextEditingController();
+  final _phone = TextEditingController();
+  final _email = TextEditingController();
+  final Map<String, String> _sel = {for (final k in _selKeys) k: ''};
+  List<String> _extra = [];
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _dni.dispose();
+    _phone.dispose();
+    _email.dispose();
+    super.dispose();
+  }
+
+  List<CensusPerson> get _people =>
+      ref.read(censusProviderFor(widget.source)).people;
+
+  List<String> get _extraClean {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    return [
+      for (final v in _extra)
+        if (v.toLowerCase() != main) v,
+    ];
+  }
+
+  Map<String, String> _values() => {
+    CensusKeys.name: _name.text.trim(),
+    CensusKeys.dni: _dni.text.trim().toUpperCase(),
+    CensusKeys.phone: _phone.text.replaceAll(RegExp(r'\s'), ''),
+    CensusKeys.email: _email.text.trim(),
+    for (final e in _sel.entries)
+      if (e.value.isNotEmpty) e.key: e.value,
+    if (_extraClean.isNotEmpty)
+      CensusKeys.categoryExtra: joinCategories(_extraClean),
+    CensusKeys.status: 'ACTIVO',
+  };
+
+  String? _validate(Map<String, String> v) {
+    if (v[CensusKeys.name]!.isEmpty) return 'Falta el nombre y apellidos';
+    final ph = v[CensusKeys.phone]!;
+    if (ph.isEmpty) return 'Falta el teléfono';
+    if (!RegExp(r'^\d{9}$').hasMatch(ph)) {
+      return 'El teléfono debe tener 9 dígitos';
+    }
+    final dup = _people.where((x) => _last9(x.phone) == ph);
+    if (dup.isNotEmpty) {
+      return 'Ya existe una persona con ese teléfono: ${dup.first.name}';
+    }
+    final dni = v[CensusKeys.dni]!;
+    if (dni.isNotEmpty &&
+        _people.any((x) => x.dni.toUpperCase() == dni)) {
+      return 'Ya existe una persona con ese DNI';
+    }
+    final em = v[CensusKeys.email]!;
+    if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
+    return null;
+  }
+
+  Future<void> _showAvisos(List<String> avisos) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Afiliado creado. Avisos'),
+        content: SizedBox(
+          width: 420,
+          child: ListView(
+            shrinkWrap: true,
+            children: [for (final a in avisos) Text('• $a\n')],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    final v = _values();
+    final err = _validate(v);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(widget.source).notifier);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final avisos = await addPersonProxy(widget.source.sheetId, v);
+      await notifier.loadFromGoogle();
+      if (!mounted) return;
+      if (avisos.isNotEmpty) {
+        await _showAvisos(avisos);
+      } else {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Afiliado creado')),
+        );
+      }
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudo crear: $e';
+      });
+    }
+  }
+
+  Widget _text(
+    String label,
+    TextEditingController c,
+    IconData icon, {
+    TextInputType? type,
+    String? hint,
+  }) {
+    return TextField(
+      controller: c,
+      keyboardType: type,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: Icon(icon),
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  Widget _opt(String label, String key) {
+    final isCat = key == CensusKeys.category;
+    return CensusOptionField(
+      label: label,
+      value: _sel[key]!,
+      options: isCat ? kCategoriasOficiales : optionsFor(_people, key),
+      allowNew: false,
+      onChanged: (v) => setState(() => _sel[key] = v),
+    );
+  }
+
+  Widget _extraField() {
+    final main = _sel[CensusKeys.category]!.trim().toLowerCase();
+    return CensusMultiField(
+      label: 'Categorías secundarias',
+      values: _extraClean,
+      options: [
+        for (final v in kCategoriasOficiales)
+          if (v.toLowerCase() != main) v,
+      ],
+      onChanged: (list) => setState(() => _extra = list),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Nuevo afiliado')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              CensusSection(
+                title: 'Datos personales',
+                children: [
+                  _text(
+                    'Nombre y apellidos *',
+                    _name,
+                    Icons.person,
+                    hint: 'APELLIDOS, NOMBRE',
+                  ),
+                  _text(
+                    'Teléfono *',
+                    _phone,
+                    Icons.phone,
+                    type: TextInputType.phone,
+                  ),
+                  _text('DNI (opcional)', _dni, Icons.badge),
+                  _text(
+                    'Correo (opcional)',
+                    _email,
+                    Icons.email,
+                    type: TextInputType.emailAddress,
+                  ),
+                ],
+              ),
+              CensusSection(
+                title: 'Puesto',
+                children: [
+                  _opt('Categoría (principal)', CensusKeys.category),
+                  _extraField(),
+                  _opt('Vinculación', CensusKeys.link),
+                  _opt('Centro de trabajo', CensusKeys.center),
+                  _opt('Servicio', CensusKeys.service),
+                ],
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!, style: TextStyle(color: cs.error)),
+                ),
+              FilledButton.icon(
+                onPressed: _saving ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.person_add),
+                label: const Text('Crear afiliado'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+===== lib\features\census\new_person_page.dart =====
+import 'census_official.dart';
+// lib/features/census/new_person_page.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_proxy.dart';
+
+const _dropdowns = [
+  ('CATEGORIA', 'Categoría'),
+  ('VINCULACION', 'Vinculación'),
+  ('CENTRO TRABAJO', 'Centro de trabajo'),
+];
+
+class NewPersonPage extends StatefulWidget {
+  const NewPersonPage({super.key, required this.sheetId});
+  final String sheetId;
+
+  @override
+  State<NewPersonPage> createState() => _NewPersonPageState();
+}
+
+class _NewPersonPageState extends State<NewPersonPage> {
+  final _dni = TextEditingController();
+  final _name = TextEditingController();
+  final _service = TextEditingController();
+  final _phone = TextEditingController();
+  final _email = TextEditingController();
+  final _chosen = <String, String?>{};
+  Map<String, List<String>> _lists = {};
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_dni, _name, _service, _phone, _email]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String _msg(Object e) => e is StateError ? e.message : '$e';
+
+  Future<void> _load() async {
+    try {
+      final l = await fetchListsProxy(widget.sheetId);
+      if (!mounted) return;
+      setState(() {
+        _lists = {...l, if ((l['CATEGORIA'] ?? const <String>[]).isEmpty) 'CATEGORIA': kCategoriasOficiales};
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = _msg(e);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    if (_dni.text.trim().isEmpty || _name.text.trim().isEmpty) {
+      setState(() => _error = 'El DNI y el nombre completo son obligatorios.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final avisos = await addPersonProxy(widget.sheetId, {
+        'DNI': _dni.text.trim(),
+        'NOMBRE COMPLETO': _name.text.trim(),
+        'SERVICIO': _service.text.trim(),
+        'TELEFONO': _phone.text.trim(),
+        'EMAIL': _email.text.trim(),
+        for (final e in _chosen.entries)
+          if (e.value != null) e.key: e.value!,
+      });
+      if (!mounted) return;
+      if (avisos.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Guardado, con avisos'),
+            content: Text(avisos.join('\n\n')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(c).pop(),
+                child: const Text('Entendido'),
+              ),
+            ],
+          ),
+        );
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = _msg(e);
+      });
+    }
+  }
+
+  Widget _text(TextEditingController c, String label, {String? hint}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: c,
+          decoration: InputDecoration(labelText: label, hintText: hint),
+        ),
+      );
+
+  Widget _drop(String key, String label) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: DropdownButtonFormField<String>(
+      initialValue: _chosen[key],
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label),
+      items: [
+        for (final v in _lists[key] ?? const <String>[])
+          DropdownMenuItem(value: v, child: Text(v)),
+      ],
+      onChanged: (v) => _chosen[key] = v,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Nuevo contacto · AGS Sur')),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
+                    children: [
+                      _text(_dni, 'DNI *'),
+                      _text(
+                        _name,
+                        'Nombre completo *',
+                        hint: 'APELLIDOS, NOMBRE',
+                      ),
+                      for (final d in _dropdowns) _drop(d.$1, d.$2),
+                      _text(_service, 'Servicio'),
+                      _text(_phone, 'Teléfono'),
+                      _text(_email, 'Email'),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            _error!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      FilledButton(
+                        onPressed: _saving ? null : _save,
+                        child: Text(_saving ? 'Guardando…' : 'Guardar'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
