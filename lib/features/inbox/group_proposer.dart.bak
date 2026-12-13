@@ -24,9 +24,6 @@ class Proposal {
   final List<String> doubts;
 }
 
-/// Canal único para carteles generales: 'todos' o 'activos'.
-const generalChannel = 'todos';
-
 /// Palabras de enlace que pueden aparecer o faltar entre dos palabras del nombre.
 const _conn = r'(?: (?:de|del|en|la|las|el|los|y|e|para))*';
 const _connWords = {'de', 'del', 'en', 'la', 'las', 'el', 'los', 'y', 'e', 'para'};
@@ -247,15 +244,11 @@ List<Group> _dedupe(List<Group> gs) {
   ];
 }
 
-Group? _generalGroup(List<Group> groups) {
-  for (final g in groups) {
-    if (g.coversAll && !g.legacy && normalizeTerm(g.name) == generalChannel) {
-      return g;
-    }
-  }
-  return null;
-}
-
+/// Todas las categorías con canal de Telegram (aviso general), sin repetir canal.
+List<Group> _allCategories(List<Group> groups) => _dedupe([
+  for (final g in groups)
+    if (!g.coversAll && !g.legacy && g.telegramChatId.isNotEmpty) g,
+]);
 String _doubtNote(List<String> d) =>
     d.isEmpty ? '' : 'Sin reconocer: ${d.join(", ")}';
 
@@ -310,29 +303,32 @@ Proposal proposeFor(String text, List<Group> groups) {
   }
   final strong = _strong.any((k) => _has(hay, k));
   final weak = _weak.any((k) => _has(hay, k));
-  if (strong || weak) {
-    final general = _generalGroup(groups);
-    if (general == null || general.telegramChatId.isEmpty) {
+  if (strong) {
+    final all = _allCategories(groups);
+    if (all.isEmpty) {
       return const Proposal(
         ProposalKind.none,
         [],
-        note: 'No hay grupo general con canal',
+        note: 'No hay grupos con canal',
       );
     }
-    final ok = strong && doubts.isEmpty;
     return Proposal(
       ProposalKind.general,
-      [general],
-      safe: ok,
+      all,
+      safe: doubts.isEmpty,
       doubts: doubts,
-      note: ok
-          ? 'General'
-          : doubts.isNotEmpty
-          ? _doubtNote(doubts)
-          : 'General dudoso: revisar',
+      note: doubts.isEmpty
+          ? 'Aviso general: todas las categorias'
+          : _doubtNote(doubts),
     );
   }
-  return const Proposal(ProposalKind.none, [], note: 'Sin coincidencia clara');
+  if (weak) {
+    return const Proposal(
+      ProposalKind.none,
+      [],
+      note: 'Tema general dudoso (traslados, concurso, OPE): elegir a mano',
+    );
+  }  return const Proposal(ProposalKind.none, [], note: 'Sin coincidencia clara');
 }
 
 /// Compatibilidad: solo los grupos de una propuesta SEGURA.

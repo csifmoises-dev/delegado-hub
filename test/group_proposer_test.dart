@@ -130,15 +130,16 @@ void main() {
     expect(p.safe, isFalse);
     expect(proposeGroups(t, groups), isEmpty);
   });
-  test('categoria sin reconocer: propuesta dudosa', () {
+  test('categoria reconocida + otra sin reconocer: se propone y avisa', () {
     const t =
         'Concurso de traslados plazas de Técnico/a Especialista en Laboratorio '
         'y Técnico/a Superior en Pesca';
     final p = proposeFor(t, groups);
     expect(names(p), contains('Técnico/a Especialista en Laboratorio'));
-    expect(p.safe, isFalse);
+    expect(p.safe, isTrue);
     expect(p.doubts, isNotEmpty);
-    expect(proposeGroups(t, groups), isEmpty);
+    expect(p.note, contains('Sin reconocer'));
+    expect(proposeGroups(t, groups), isNotEmpty);
   });
 
   test('Celador/a Conductor/a no activa Celador/a', () {

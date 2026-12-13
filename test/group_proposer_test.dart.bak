@@ -113,21 +113,23 @@ void main() {
     expect(names(p), esperado);
   });
 
-  test('permisos 061: general, un solo canal', () {
+  test('permisos 061: aviso general a todas las categorias, sin repetir', () {
     final p = proposeFor(_permisos, groups);
     expect(p.kind, ProposalKind.general);
     expect(p.safe, isTrue, reason: p.note);
-    expect(names(p), {'TODOS'});
+    expect(names(p), {
+      for (final g in groups)
+        if (!g.coversAll) g.name,
+    });
+    expect(names(p), isNot(contains('TODOS')));
   });
-
-  test('traslados sin categorias: dudoso, nada preseleccionado', () {
+  test('traslados sin categorias: no se propone nada', () {
     const t = 'CONCURSO DE TRASLADOS Listados Definitivos Publicada en BOJA';
     final p = proposeFor(t, groups);
-    expect(p.kind, ProposalKind.general);
+    expect(p.kind, ProposalKind.none);
     expect(p.safe, isFalse);
     expect(proposeGroups(t, groups), isEmpty);
   });
-
   test('categoria sin reconocer: propuesta dudosa', () {
     const t =
         'Concurso de traslados plazas de Técnico/a Especialista en Laboratorio '

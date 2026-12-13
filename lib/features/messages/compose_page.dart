@@ -88,7 +88,7 @@ class _ComposePageState extends State<ComposePage> {
       if (withChannel.length > 12) {
         return 'Propuesta${p.note.isEmpty ? "" : " (${p.note})"}: ${withChannel.length} grupos.';
       }
-      return 'Propuesta: ${withChannel.map((g) => g.name).join(", ")}';
+      return 'Propuesta: ${withChannel.map((g) => g.name).join(", ")}${p.note.isEmpty ? "" : ". ${p.note}"}';
     }
     return p.note.isEmpty
         ? 'Sin propuesta: elige los grupos a mano.'
@@ -127,6 +127,10 @@ class _ComposePageState extends State<ComposePage> {
       } else if (ocr.trim().isEmpty) {
         notes[i] +=
             ' [OCR vacio${lastOcrError.isEmpty ? "" : "; error: $lastOcrError"}]';
+      } else {
+        final flat = ocr.replaceAll(RegExp(r'\s+'), ' ').trim();
+        notes[i] +=
+            ' [Leido: ${flat.length > 400 ? flat.substring(0, 400) : flat}]';
       }
     }
     if (!anyImage) {
@@ -389,6 +393,28 @@ class _ComposePageState extends State<ComposePage> {
                     '${e.value.where((g) => _selected.contains(g.id)).length} seleccionados',
                   ),
                   children: [
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => setState(() {
+                            for (final g in e.value) {
+                              if (g.telegramChatId.isNotEmpty) {
+                                _selected.add(g.id);
+                              }
+                            }
+                          }),
+                          child: const Text('Marcar todos'),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            for (final g in e.value) {
+                              _selected.remove(g.id);
+                            }
+                          }),
+                          child: const Text('Quitar todos'),
+                        ),
+                      ],
+                    ),
                     for (final g in e.value)
                       CheckboxListTile(
                         dense: true,
