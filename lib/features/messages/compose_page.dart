@@ -103,11 +103,18 @@ class _ComposePageState extends State<ComposePage> {
           ..addAll(withChannel.map((g) => g.id));
         _proposalNote = p.kind == ProposalKind.general
             ? 'Aviso general: ${withChannel.length} canales marcados. Revisa antes de enviar.'
+            : withChannel.length > 12
+            ? 'Propuesta${p.note.isEmpty ? "" : " (${p.note})"}: ${withChannel.length} grupos marcados. Revisa antes de enviar.'
             : 'Propuesta: ${withChannel.map((g) => g.name).join(", ")}';
       } else {
         _proposalNote = p.note.isEmpty
             ? 'Sin propuesta: elige los grupos a mano.'
             : '${p.note}. Elige los grupos a mano.';
+      if (ocr.trim().isEmpty) {
+        _proposalNote +=
+            ' [OCR vacio; imagenes: ${_files.where((f) => f.isImage).length}'
+            '${lastOcrError.isEmpty ? "" : "; error: $lastOcrError"}]';
+      }
       }
     });
   }
@@ -191,11 +198,35 @@ class _ComposePageState extends State<ComposePage> {
     });
   }
 
+  /// Muestra el adjunto grande, con zoom, y la nota de la propuesta debajo.
+  void _preview(Attachment f) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(f.name)),
+          body: InteractiveViewer(
+            maxScale: 6,
+            child: Center(child: Image.memory(f.bytes)),
+          ),
+          bottomNavigationBar: _proposalNote.isEmpty
+              ? null
+              : SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(_proposalNote),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
   Widget _fileTile(int i) {
     final f = _files[i];
     return Card(
       child: ListTile(
         dense: true,
+        onTap: f.isImage ? () => _preview(f) : null,
         leading: f.isImage
             ? SizedBox(
                 width: 48,

@@ -4,6 +4,9 @@ import 'dart:typed_data';
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
+/// Ultimo error del OCR (para mostrarlo en pantalla al depurar).
+String lastOcrError = '';
+
 /// Script de PowerShell que usa el OCR integrado de Windows 11 (solo ASCII).
 const _winScript = r'''
 param($img, $out)
@@ -31,7 +34,8 @@ Future<String> _readWindows(String path) async {
     final script = File('${dir.path}\\ocr.ps1');
     final out = File('${dir.path}\\out.txt');
     await script.writeAsString(_winScript);
-    await Process.run('powershell.exe', [
+    lastOcrError = '';
+    final pr = await Process.run('powershell.exe', [
       '-NoProfile',
       '-NonInteractive',
       '-ExecutionPolicy',
@@ -43,8 +47,16 @@ Future<String> _readWindows(String path) async {
       '-out',
       out.path,
     ]).timeout(const Duration(seconds: 60));
-    return await out.exists() ? await out.readAsString() : '';
-  } catch (_) {
+    if (pr.exitCode != 0) {
+      lastOcrError = 'salida ${pr.exitCode}: ${pr.stderr}';
+    }
+    if (!await out.exists()) {
+      if (lastOcrError.isEmpty) lastOcrError = 'no se creo out.txt: ${pr.stderr}';
+      return '';
+    }
+    return await out.readAsString();
+  } catch (e) {
+    lastOcrError = '$e';
     return '';
   } finally {
     try {
