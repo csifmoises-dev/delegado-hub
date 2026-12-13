@@ -15,6 +15,7 @@ import 'group_proposer.dart';
 import 'pending_repository.dart';
 import 'telegram_forwarder.dart';
 import 'telegram_inbox.dart';
+import 'add_posters.dart';
 
 String _left(DateTime created) {
   final d = created
@@ -56,6 +57,8 @@ class _PendingPageState extends State<PendingPage> {
   int _waiting = 0;
   bool _loading = true;
   bool _busy = false;
+  bool _cleaning = false;
+  final _marked = <String>{};
   String? _error;
 
   @override
@@ -408,6 +411,73 @@ class _PendingPageState extends State<PendingPage> {
     }
     if (mounted) setState(() => _busy = false);
   }
+  /// Elige carteles, los sube al canal almacén y los guarda en pendientes.
+  Future<void> _addPosters() async {
+    setState(() => _busy = true);
+    try {
+      final msg = await pickAndUploadPosters(widget.author);
+      if (msg.isNotEmpty) _toast(msg);
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+    await _load();
+  }
+
+  /// Borra de pendientes los carteles marcados (solo la referencia en Firestore).
+  Future<void> _deleteMarked() async {
+    final ids = _marked.toList();
+    if (ids.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Borrar de pendientes?'),
+        content: Text(
+          ids.length == 1
+              ? 'Se borrará 1 cartel de la lista.'
+              : 'Se borrarán ${ids.length} carteles de la lista.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Borrar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    var done = 0;
+    try {
+      for (final id in ids) {
+        await _repo.delete(id);
+        done++;
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) {
+      setState(() {
+        final gone = ids.take(done).toSet();
+        _entries = [
+          for (final x in _entries)
+            if (!gone.contains(x.id)) x,
+        ];
+        for (final id in gone) {
+          _sel.remove(id);
+        }
+        _marked.clear();
+        _cleaning = false;
+        _busy = false;
+      });
+    }
+    _toast('Borrados $done');
+  }
+
   Widget _blockedCard(InboxItem i) {
     return Card(
       child: ListTile(
@@ -548,6 +618,21 @@ class _PendingPageState extends State<PendingPage> {
       appBar: AppBar(
         title: const Text('Pendientes'),
         actions: [
+          IconButton(
+            tooltip: 'Añadir carteles',
+            icon: const Icon(Icons.add_photo_alternate),
+            onPressed: _loading || _busy ? null : _addPosters,
+          ),
+          IconButton(
+            tooltip: _cleaning ? 'Salir de limpiar' : 'Limpiar',
+            icon: Icon(_cleaning ? Icons.close : Icons.cleaning_services),
+            onPressed: _loading || _busy
+                ? null
+                : () => setState(() {
+                    _cleaning = !_cleaning;
+                    _marked.clear();
+                  }),
+          ),
           IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
         ],
       ),
@@ -578,7 +663,58 @@ class _PendingPageState extends State<PendingPage> {
                   ),
                 const SizedBox(height: 8),
                 for (final i in _blocked) _blockedCard(i),
-                for (final e in _entries) _card(e),
+                if (_cleaning)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(
+                                () => _marked
+                                  ..clear()
+                                  ..addAll(_entries.map((e) => e.id)),
+                              ),
+                        child: const Text('Seleccionar todo'),
+                      ),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(_marked.clear),
+                        child: const Text('Ninguno'),
+                      ),
+                      ElevatedButton(
+                        onPressed: _busy || _marked.isEmpty
+                            ? null
+                            : _deleteMarked,
+                        child: Text('Borrar (${_marked.length})'),
+                      ),
+                    ],
+                  ),
+                for (final e in _entries)
+                  if (_cleaning)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Checkbox(
+                          value: _marked.contains(e.id),
+                          onChanged: _busy
+                              ? null
+                              : (on) => setState(() {
+                                  if (on == true) {
+                                    _marked.add(e.id);
+                                  } else {
+                                    _marked.remove(e.id);
+                                  }
+                                }),
+                        ),
+                        Expanded(child: _card(e)),
+                      ],
+                    )
+                  else
+                    _card(e),
               ],
             ),
     );
