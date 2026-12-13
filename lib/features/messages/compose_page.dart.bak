@@ -198,11 +198,35 @@ class _ComposePageState extends State<ComposePage> {
     });
   }
 
+  /// Muestra el adjunto grande, con zoom, y la nota de la propuesta debajo.
+  void _preview(Attachment f) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(f.name)),
+          body: InteractiveViewer(
+            maxScale: 6,
+            child: Center(child: Image.memory(f.bytes)),
+          ),
+          bottomNavigationBar: _proposalNote.isEmpty
+              ? null
+              : SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(_proposalNote),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
   Widget _fileTile(int i) {
     final f = _files[i];
     return Card(
       child: ListTile(
         dense: true,
+        onTap: f.isImage ? () => _preview(f) : null,
         leading: f.isImage
             ? SizedBox(
                 width: 48,
