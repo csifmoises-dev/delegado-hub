@@ -14,6 +14,7 @@ class PendingEntry {
     required this.item,
     required this.createdAt,
     this.ocrText = '',
+    this.sentTo = const {},
   });
 
   final String id;
@@ -22,6 +23,17 @@ class PendingEntry {
 
   /// Texto leído del cartel (solo para proponer grupos; no se envía).
   final String ocrText;
+
+  /// Ids de los grupos a los que ya se envió (los reintentos los saltan).
+  final Set<String> sentTo;
+
+  PendingEntry withSent(Iterable<String> ids) => PendingEntry(
+    id: id,
+    item: item,
+    createdAt: createdAt,
+    ocrText: ocrText,
+    sentTo: {...sentTo, ...ids},
+  );
 }
 
 class SaveReport {
@@ -67,6 +79,9 @@ class PendingRepository {
           id: d.id,
           createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
           ocrText: (m['ocrText'] as String?) ?? '',
+          sentTo: m['sentTo'] is List
+              ? {...(m['sentTo'] as List).whereType<String>()}
+              : <String>{},
           item: InboxItem(
             updateId: 0,
             chatId: (m['chatId'] as num).toInt(),
@@ -164,6 +179,10 @@ class PendingRepository {
     }
     return SaveReport(saved: saved, skippedFull: full, handled: handled);
   }
+
+  /// Anota los grupos a los que ya llegó el mensaje (no se borra el pendiente).
+  Future<void> markSent(String id, List<String> groupIds) =>
+      _col.doc(id).update({'sentTo': FieldValue.arrayUnion(groupIds)});
 
   Future<void> delete(String id) => _col.doc(id).delete();
 }

@@ -16,9 +16,6 @@ import 'pending_repository.dart';
 import 'telegram_forwarder.dart';
 import 'telegram_inbox.dart';
 
-/// Máximo de grupos propuestos automáticamente por mensaje.
-const _maxProposals = 8;
-
 String _left(DateTime created) {
   final d = created
       .add(const Duration(days: pendingDays))
@@ -109,7 +106,7 @@ class _PendingPageState extends State<PendingPage> {
               for (final g in proposeGroups(
                 '${e.item.text} ${e.ocrText}',
                 groups,
-              ).take(_maxProposals))
+              ))
                 g.id,
             },
           );

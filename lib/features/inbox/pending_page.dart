@@ -107,7 +107,7 @@ class _PendingPageState extends State<PendingPage> {
                 '${e.item.text} ${e.ocrText}',
                 groups,
               ))
-                g.id,
+                if (!e.sentTo.contains(g.id)) g.id,
             },
           );
         }
@@ -294,15 +294,44 @@ class _PendingPageState extends State<PendingPage> {
     }
   }
 
+  /// Si son muchos grupos, una sola línea de historial.
+  Map<String, bool> _collapse(Map<String, bool> r) {
+    if (r.length <= 12) return r;
+    final ok = r.values.where((v) => v).length;
+    return {
+      'Enviado a $ok de ${r.length} grupos': ok == r.length,
+      for (final x in r.entries)
+        if (!x.value) x.key: false,
+    };
+  }
+
   Future<void> _send(PendingEntry e) async {
     final ids = _sel[e.id] ?? {};
-    final groups = _groups.where((g) => ids.contains(g.id)).toList();
-    if (groups.isEmpty) return;
+    final all = _groups
+        .where((g) => ids.contains(g.id) && !e.sentTo.contains(g.id))
+        .toList();
+    final groups = [
+      for (final g in all)
+        if (g.telegramChatId.isNotEmpty) g,
+    ];
+    final noChannel = all.length - groups.length;
+    if (groups.isEmpty) {
+      _toast(
+        noChannel > 0
+            ? 'Los grupos elegidos no tienen canal.'
+            : 'Ya se envió a todos los grupos elegidos.',
+      );
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('¿Enviar a estos grupos?'),
-        content: Text(groups.map((g) => g.name).join('\n')),
+        content: Text(
+          groups.length > 12
+              ? 'Aviso general a ${groups.length} canales.'
+              : groups.map((g) => g.name).join('\n'),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -321,23 +350,22 @@ class _PendingPageState extends State<PendingPage> {
       final token = (await BotTokenStore().read()).trim();
       final fwd = TelegramForwarder(token);
       final results = <String, bool>{};
+      final sentIds = <String>[];
       for (final g in groups) {
-        if (g.telegramChatId.isEmpty) {
-          results[g.name] = false;
-          continue;
-        }
         final r = await fwd.copy(
           fromChatId: e.item.chatId,
           messageId: e.item.messageId,
           destination: g.telegramChatId,
         );
         results[g.name] = r.ok;
+        if (r.ok) sentIds.add(g.id);
       }
+      if (sentIds.isNotEmpty) await _repo.markSent(e.id, sentIds);
       final label = e.item.text.isNotEmpty ? e.item.text : e.item.fileLabel;
       await HistoryRepository().add(
         text: label,
         author: widget.author,
-        results: results,
+        results: _collapse(results),
       );
       final failed = results.entries
           .where((x) => !x.value)
@@ -354,16 +382,32 @@ class _PendingPageState extends State<PendingPage> {
             _sel.remove(e.id);
           });
         }
-        _toast('Enviado a ${results.length} grupos');
+        _toast(
+          'Enviado a ${results.length} grupos'
+          '${noChannel > 0 ? " ($noChannel sin canal)" : ""}',
+        );
       } else {
-        _toast('Fallaron: ${failed.join(", ")}. Sigue en pendientes.');
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id == e.id) x.withSent(sentIds) else x,
+            ];
+            _sel[e.id]?.removeAll(sentIds);
+          });
+        }
+        final shown = failed.take(3).join(', ');
+        final more = failed.length > 3 ? ' y ${failed.length - 3} más' : '';
+        _toast(
+          'Fallaron ${failed.length}: $shown$more. Sigue en pendientes; '
+          'al reintentar solo se envía a los que faltan.',
+        );
       }
     } catch (err) {
       _toast('Error: $err');
     }
     if (mounted) setState(() => _busy = false);
   }
-
   Widget _blockedCard(InboxItem i) {
     return Card(
       child: ListTile(
@@ -420,6 +464,11 @@ class _PendingPageState extends State<PendingPage> {
               ),
             const SizedBox(height: 4),
             Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
+            if (e.sentTo.isNotEmpty)
+              Text(
+                'Ya enviado a ${e.sentTo.length} grupos. Solo se reenvía a los que faltan.',
+                style: const TextStyle(fontSize: 12),
+              ),
             const SizedBox(height: 8),
             if (!_shown.contains(e.id))
               Row(
@@ -440,6 +489,19 @@ class _PendingPageState extends State<PendingPage> {
               const Text(
                 'Sin propuesta. Usa "Elegir grupo" para escoger destino.',
                 style: TextStyle(fontSize: 12),
+              )
+            else if (chosen.length > 12)
+              Row(
+                children: [
+                  Text(
+                    'Aviso general: ${chosen.length} canales',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : () => setState(() => sel.clear()),
+                    child: const Text('Quitar todos'),
+                  ),
+                ],
               )
             else
               Wrap(

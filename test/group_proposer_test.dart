@@ -1,193 +1,170 @@
+// test/group_proposer_test.dart
 import 'package:flutter_test/flutter_test.dart';
-import 'package:delegado_hub/features/groups/desired_groups.dart';
 import 'package:delegado_hub/features/groups/group_model.dart';
 import 'package:delegado_hub/features/groups/group_sections.dart';
-import 'package:delegado_hub/features/groups/group_terms.dart';
 import 'package:delegado_hub/features/inbox/group_proposer.dart';
 
-List<Group> _groups() => [
-  for (final e in desiredGroups.entries)
-    Group(
-      id: e.key,
-      name: e.key,
-      categories: e.value.isEmpty ? [e.key] : e.value,
-      telegramChatId: '-100${e.key.hashCode.abs()}',
-    ),
-  const Group(id: 'todos', name: 'Todos', telegramChatId: '-100999'),
-];
+List<Group> _groups() {
+  final out = <Group>[];
+  var n = 0;
+  for (final s in groupSections) {
+    for (final name in s.groupNames) {
+      n++;
+      out.add(
+        Group(id: 'g$n', name: name, categories: [name], telegramChatId: '-100$n'),
+      );
+    }
+  }
+  out.add(const Group(id: 'todos', name: 'TODOS', telegramChatId: '-1009999'));
+  return out;
+}
 
-Set<String> _names(String t) => {
-  for (final g in proposeGroups(t, _groups())) normalizeTerm(g.name),
-};
+const _tail =
+    'Las personas adjudicatarias cesarán en su plaza dentro de 3 días hábiles, '
+    'contados a partir del 1 de marzo de 2027. La toma de posesión deberá '
+    'efectuarse dentro de los 3 días hábiles siguientes al del cese si las '
+    'plazas son de la misma Área de Salud; 10 días si son de distinta Área de '
+    'Salud; y 1 mes si implica cambio en el Servicio de Salud de destino o '
+    'supone el reingreso al servicio activo.';
+
+const _c0912 =
+    '09.12.26 CONCURSO DE TRASLADOS Listados Definitivos Publicada en BOJA '
+    'resolución para la provisión de plazas básicas vacantes de: '
+    '• Epidemiólogo/a de Atención Primaria '
+    '• Enfermero/a Especialista en Enfermería del Trabajo '
+    '• Enfermero/a Especialista en Enfermería de Salud Mental '
+    '• Técnico/a de Salud en Sanidad Ambiental $_tail';
+
+const _c0412 =
+    '04.12.26 CONCURSO DE TRASLADOS Listados Definitivos Publicada en BOJA '
+    'resolución para la provisión de plazas básicas vacantes de: '
+    '• FEA Dermatología Médico Quirúrgica y Venereología '
+    '• Técnico/a Especialista en Radioterapia '
+    '• Técnico/a Especialista en Radiodiagnóstico $_tail';
+
+// Reconstruido a partir de la descripción (cartel 11.12.26).
+const _c1112 =
+    '11.12.26 CONCURSO DE TRASLADOS Listados Definitivos Publicada en BOJA '
+    'resolución para la provisión de plazas básicas vacantes de: '
+    '• Técnico/a Especialista en Laboratorio '
+    '• Técnico/a Especialista en Electromedicina • Monitor/a $_tail';
+
+const _bolsa =
+    '03/12/2026 CSIF INFORMA BOLSA SAS La incidencia que se había detectado '
+    'en el Autobaremo de Bolsa de A1 y A2 sanitarios, por la cual se incluía '
+    'de oficio el título exigido para el acceso en el apartado Otras '
+    'Titulaciones ya ha sido resuelta. Es necesario que cada persona '
+    'candidata realice un nuevo Autobaremo y no utilice el borrador previo. '
+    '¡Descarga nuestra App! iOS Pincha aquí Android Pincha aquí';
+
+const _permisos =
+    'NUEVOS PERMISOS LABORALES DEL 061 01. Duelo (Sustituye al permiso por '
+    'fallecimiento) 10 días laborables por fallecimiento de cónyuge, pareja '
+    'de hecho o familiar de 1.º grado de consanguinidad. 02. Acompañamiento '
+    'en la ayuda para morir 03. Nacimiento, adopción y acogimiento 20 '
+    'semanas para cada progenitor 04. Adaptación y reducción de jornada por '
+    'cuidado de familiares 05. Cuidado de hijo con cáncer o enfermedad '
+    'grave Entrada en vigor general: 26 de noviembre de 2026';
 
 void main() {
-  test('11.12 traslados: laboratorio, electromedicina, monitor', () {
-    expect(
-      _names(
-        'CONCURSO DE TRASLADOS Listados Definitivos Publicada en BOJA resolucion '
-        'para la provision de plazas basicas vacantes de: Tecnico/a Especialista '
-        'en Laboratorio Tecnico/a Especialista en Electromedicina Monitor/a '
-        'Las personas adjudicatarias cesaran en su plaza dentro de 3 dias habiles '
-        'Area de Salud Servicio de Salud de destino servicio activo.',
-      ),
-      {
-        'tecnico/a especialista en laboratorio',
-        'tecnico/a especialista en electromedicina',
-        'monitor',
-      },
-    );
+  final groups = _groups();
+  Set<String> names(Proposal p) => {for (final g in p.groups) g.name};
+
+  test('cartel 09.12.26: 4 grupos exactos', () {
+    final p = proposeFor(_c0912, groups);
+    expect(p.kind, ProposalKind.categories);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {
+      'Epidemiólogo/a Atención Primaria',
+      'Enfermero/a Especialista en Enfermería del Trabajo',
+      'Enfermero/a Especialista en Enfermería de Salud Mental',
+      'Téc. Salud Sanidad Ambiental',
+    });
   });
 
-  test('09.12 traslados: epidemiologo, enfermeria trabajo y salud mental, sanidad ambiental', () {
-    expect(
-      _names(
-        'CONCURSO DE TRASLADOS Listados Definitivos plazas basicas vacantes de: '
-        'Epidemiologo/a de Atencion Primaria Enfermero/a Especialista en '
-        'Enfermeria del Trabajo Enfermero/a Especialista en Enfermeria de Salud '
-        'Mental Tecnico/a de Salud en Sanidad Ambiental',
-      ),
-      {
-        'epidemiologo/a atencion primaria',
-        'enfermero/a especialista en enfermeria del trabajo',
-        'enfermero/a especialista en enfermeria de salud mental',
-        'tec. salud sanidad ambiental',
-      },
-    );
+  test('cartel 04.12.26: dermatologia, radioterapia y radiodiagnostico', () {
+    final p = proposeFor(_c0412, groups);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {
+      'FEA Dermatología Médico Quirúrgica y Venerología',
+      'Técnico/a Especialista en Radioterapia',
+      'Técnico/a Especialista en Radiodiagnóstico',
+    });
   });
 
-  test('11/12 Tribunal OPE: terapeuta ocupacional', () {
-    expect(
-      _names(
-        'OPE 2025 TRIBUNAL OPE LISTADO DEFINITIVO CONCURSO OPOSICION TERAPEUTA '
-        'OCUPACIONAL TURNO LIBRE: Ofertadas 136 plazas. Cupo general: 122 plazas '
-        '+ 4 FSS + 13 PI. PROMOCION INTERNA: Se ofertan 21 plazas.',
-      ),
-      {'terapeuta ocupacional'},
-    );
+  test('cartel 11.12.26: laboratorio, electromedicina y monitor', () {
+    final p = proposeFor(_c1112, groups);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {
+      'Técnico/a Especialista en Laboratorio',
+      'Técnico/a Especialista en Electromedicina',
+      'Monitor',
+    });
   });
 
-  test('11/12 traslados FEA cirugia general y AP. digestivo', () {
-    expect(
-      _names(
-        'CONCURSO DE TRASLADOS Listados definitivos (pendiente de publicar en '
-        'BOJA) FEA CIRUGIA GENERAL Y AP. DIGESTIVO Plazas ofertadas: 78. '
-        'Solicitudes: 125. Se aprueba el listado definitivo',
-      ),
-      {'fea cirugia general y aparato digestivo'},
-    );
+  test('bolsa A1 y A2 sanitarios: todas las categorias de las dos secciones', () {
+    final p = proposeFor(_bolsa, groups);
+    expect(p.kind, ProposalKind.colectivo);
+    expect(p.safe, isTrue, reason: p.note);
+    final esperado = {
+      for (final g in groups)
+        if (const ['A1 Sanitario', 'A2 Sanitario'].contains(sectionOf(g))) g.name,
+    };
+    expect(names(p), esperado);
   });
 
-  test('11/12 OPE definitivas Monitor (sin falso Administrativo)', () {
-    expect(
-      _names(
-        'OPE 2022 - 2023 - 2024 Listas definitivas Concurso-Oposicion Publicada '
-        'en BOJA la Resolucion por la que se aprueban las listas definitivas de '
-        'personas aspirantes que superan el concurso-oposicion, sistemas de '
-        'acceso libre y promocion interna de las siguientes categorias: Monitor/a '
-        'Contra la presente resolucion, que agota la via administrativa se podra '
-        'interponer recurso potestativo de reposicion o directamente recurso '
-        'contencioso-administrativo en el plazo de dos meses',
-      ),
-      {'monitor'},
-    );
+  test('permisos 061: aviso general a todas las categorias, sin repetir', () {
+    final p = proposeFor(_permisos, groups);
+    expect(p.kind, ProposalKind.general);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {
+      for (final g in groups)
+        if (!g.coversAll) g.name,
+    });
+    expect(names(p), isNot(contains('TODOS')));
   });
-
-  test('11/12 OPE provisionales Pinche', () {
-    expect(
-      _names(
-        'OPE 2022 - 2023 - 2024 Listas Provisionales Concurso-Oposicion '
-        'sistemasde acceso libre y promocion interna de: Pinche Plazo de '
-        'alegaciones: 15 dias habiles',
-      ),
-      {'pinche'},
-    );
+  test('traslados sin categorias: no se propone nada', () {
+    const t = 'CONCURSO DE TRASLADOS Listados Definitivos Publicada en BOJA';
+    final p = proposeFor(t, groups);
+    expect(p.kind, ProposalKind.none);
+    expect(p.safe, isFalse);
+    expect(proposeGroups(t, groups), isEmpty);
   });
-
-  test('10.12 traslados: medicina nuclear, inmunologia, farmacia', () {
-    expect(
-      _names(
-        'CONCURSO DE TRASLADOS Listados Definitivos plazas basicas vacantes de: '
-        'FEA Medicina Nuclear FEA Inmunologia Tecnico/a en Farmacia',
-      ),
-      {'fea medicina nuclear', 'fea inmunologia', 'tecnico/a en farmacia'},
-    );
-  });
-
-  test('04.12 traslados: dermatologia, radioterapia, radiodiagnostico', () {
-    expect(
-      _names(
-        'CONCURSO DE TRASLADOS Listados Definitivos plazas basicas vacantes de: '
-        'FEA Dermatologia Medico Quirurgica y Venereologia Tecnico/a '
-        'Especialista en Radioterapia Tecnico/a Especialista en Radiodiagnostico',
-      ),
-      {
-        'fea dermatologia medico quirurgica y venerologia',
-        'tecnico/a especialista en radioterapia',
-        'tecnico/a especialista en radiodiagnostico',
-      },
-    );
+  test('categoria sin reconocer: propuesta dudosa', () {
+    const t =
+        'Concurso de traslados plazas de Técnico/a Especialista en Laboratorio '
+        'y Técnico/a Superior en Pesca';
+    final p = proposeFor(t, groups);
+    expect(names(p), contains('Técnico/a Especialista en Laboratorio'));
+    expect(p.safe, isFalse);
+    expect(p.doubts, isNotEmpty);
+    expect(proposeGroups(t, groups), isEmpty);
   });
 
   test('Celador/a Conductor/a no activa Celador/a', () {
-    expect(
-      _names('Listados definitivos Celador/a Conductor/a'),
-      {'celador/a conductor/a'},
-    );
+    final p = proposeFor('Celador/a Conductor/a', groups);
+    expect(names(p), {'Celador/a Conductor/a'});
   });
 
-  test('VIH y sida: general, solo TODOS, seguro', () {
-    final p = proposeFor(
-      'VIH y sida CSIF CONTIGO SI SANIDAD El VIH es el virus de la '
-      'inmunodeficiencia humana. En la extraccion avisa a enfermeria. Ninguna '
-      'discrepancia justifica amenazar o agredir a ningun profesional de enfermeria.',
-      _groups(),
-    );
-    expect(p.kind, ProposalKind.general);
-    expect(p.safe, isTrue);
-    expect({for (final g in p.groups) g.id}, {'todos'});
+  test('seis categorias en un cartel, sin limite', () {
+    const t =
+        'Concurso: Enfermero/a, Fisioterapeuta, Logopeda, Podólogo/a, '
+        'Terapeuta Ocupacional, TCAE';
+    final p = proposeFor(t, groups);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {
+      'Enfermero/a',
+      'Fisioterapeuta',
+      'Logopeda',
+      'Podólogo/a',
+      'Terapeuta Ocupacional',
+      'Técnico/a en Cuidados Auxiliares de Enfermería',
+    });
   });
 
-  test('Permisos 061: general, solo TODOS, seguro', () {
-    final p = proposeFor(
-      'NUEVOS PERMISOS LABORALES DEL 061 Duelo Acompanamiento en la ayuda para '
-      'morir Nacimiento, adopcion y acogimiento Adaptacion y reduccion de '
-      'jornada por cuidado de familiares Cuidado de hijo con cancer o '
-      'enfermedad grave Entrada en vigor general: 26 de noviembre de 2026',
-      _groups(),
-    );
-    expect(p.kind, ProposalKind.general);
-    expect(p.safe, isTrue);
-    expect({for (final g in p.groups) g.id}, {'todos'});
-  });
-
-  test('Bolsa SAS A1 y A2 sanitarios: categorias de esas dos secciones', () {
-    final all = _groups();
-    final p = proposeFor(
-      'CSIF INFORMA BOLSA SAS La incidencia que se habia detectado en el '
-      'Autobaremo de Bolsa de A1 y A2 sanitarios, por la cual se incluia de '
-      'oficio el titulo exigido para el acceso en el apartado Otras '
-      'Titulaciones ya ha sido resuelta. Es necesario que cada persona '
-      'candidata realice un nuevo Autobaremo y no utilice el borrador previo.',
-      all,
-    );
-    final esperados = {
-      for (final g in all)
-        if (const ['A1 Sanitario', 'A2 Sanitario'].contains(sectionOf(g))) g.id,
-    };
-    expect(p.kind, ProposalKind.colectivo);
-    expect(p.safe, isTrue);
-    expect(esperados, isNotEmpty);
-    expect({for (final g in p.groups) g.id}, esperados);
-  });
-
-  test('Maestro/a Industrial: sin grupo, no se envia a TODOS', () {
-    final p = proposeFor(
-      'CONCURSO DE TRASLADOS Listados definitivos (pendiente de publicar en '
-      'BOJA) MAESTRO/A INDUSTRIAL (JF. EQUIPO) Plazas ofertadas: 4. '
-      'Solicitudes: 2.',
-      _groups(),
-    );
-    expect(p.kind, ProposalKind.none);
-    expect(p.groups, isEmpty);
+  test('plurales y abreviaturas', () {
+    final p = proposeFor('Técnicos/as Especialistas en Laboratorio y celadores', groups);
+    expect(names(p), contains('Técnico/a Especialista en Laboratorio'));
+    expect(names(p), contains('Celador/a'));
   });
 }

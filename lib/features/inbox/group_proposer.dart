@@ -7,29 +7,99 @@ enum ProposalKind { categories, colectivo, general, none }
 
 /// Resultado de leer un cartel. [safe] = se puede enviar sin revisar.
 class Proposal {
-  const Proposal(this.kind, this.groups, {this.safe = false, this.note = ''});
+  const Proposal(
+    this.kind,
+    this.groups, {
+    this.safe = false,
+    this.note = '',
+    this.doubts = const [],
+  });
 
   final ProposalKind kind;
   final List<Group> groups;
   final bool safe;
   final String note;
+
+  /// Palabras de categoría que quedaron sin reconocer en el texto.
+  final List<String> doubts;
 }
 
 /// Palabras de enlace que pueden aparecer o faltar entre dos palabras del nombre.
 const _conn = r'(?: (?:de|del|en|la|las|el|los|y|e|para))*';
 const _connWords = {'de', 'del', 'en', 'la', 'las', 'el', 'los', 'y', 'e', 'para'};
 
+/// Plural opcional.
+const _pl = r'(?:e?s)?';
+
 /// Siglas y abreviaturas (clave = nombre del grupo normalizado).
 const _aliases = <String, List<String>>{
-  'tecnico/a en cuidados auxiliares de enfermeria': ['tcae'],
+  'tecnico/a en cuidados auxiliares de enfermeria': [
+    'tcae',
+    'auxiliar de enfermeria',
+    'aux enfermeria',
+  ],
   'tecnico/a funcion administrativa': ['tfa', 'tfad'],
   'tecnico/a medio funcion administrativa': ['tmfa'],
   'tecnico/a especialista en mantenimiento de edificios e instalaciones industriales':
-      ['tmei'],
-  'tecnico/a especialista en radiodiagnostico': ['tec rx'],
+      ['tmei', 'tmii'],
+  'tecnico/a especialista en radiodiagnostico': ['tec rx', 'tec radiodiagnostico'],
   'tecnico/a especialista en laboratorio': ['tec laboratorio'],
+  'tecnico/a especialista en anatomia patologica': ['tec anatomia patologica'],
+  'tecnico/a especialista en documentacion sanitaria': [
+    'tec documentacion sanitaria',
+    'tec documentacion',
+  ],
+  'tecnico/a especialista en medicina nuclear': ['tec medicina nuclear'],
+  'tecnico/a especialista en radioterapia': ['tec radioterapia'],
+  'tecnico/a especialista dietetica y nutricion': ['tec dietetica nutricion'],
   'tecnico/a en farmacia': ['tec farmacia'],
+  'tecnico/a especialista en informatica': ['tec informatica', 'tei'],
+  'tecnico/a superior en alojamiento': ['tec alojamiento'],
+  'tecnico/a especialista en electromedicina': ['tec electromedicina'],
+  'tecnico/a de promocion en donacion de sangre': ['tec promocion donacion sangre'],
+  'tecnico/a gestion documental, biblioteca y archivo': [
+    'tecnico/a gestion documental',
+  ],
+  'tecnico/a intermedio/a en prevencion de riesgos laborales': [
+    'tecnico/a intermedio/a prl',
+  ],
+  'tecnico/a superior en prevencion de riesgos laborales-ergonomia y psicosociologia aplicada':
+      ['tecnico/a superior prl ergonomia psicosociologia aplicada'],
+  'tecnico/a superior en prevencion de riesgos laborales-higiene industrial': [
+    'tecnico/a superior prl higiene industrial',
+  ],
+  'tecnico/a superior en prevencion de riesgos laborales-seguridad en el trabajo': [
+    'tecnico/a superior prl seguridad en el trabajo',
+  ],
   'celador/a conductor/a': ['cel cond'],
+  'auxiliar administrativo/a': ['aux administrativo/a'],
+  'personal de oficio costurero/a': ['costurero/a'],
+  'personal de oficio peluquero/a': ['peluquero/a'],
+  'personal lavanderia - planchado': ['lavanderia planchado'],
+  'enfermero/a especialista en enfermeria del trabajo': [
+    'enfermero/a especialista del trabajo',
+    'enfermero/a del trabajo',
+  ],
+  'enfermero/a especialista en enfermeria de salud mental': [
+    'enfermero/a especialista salud mental',
+    'enfermero/a salud mental',
+  ],
+  'enfermero/a especialista en enfermeria obstetrico-ginecologica (matron/a)': [
+    'enfermero/a especialista obstetrico ginecologica',
+    'matron/a',
+  ],
+  'enfermero/a especialista en enfermeria familiar y comunitaria': [
+    'enfermero/a especialista familiar comunitaria',
+    'enfermero/a familiar comunitaria',
+  ],
+  'enfermero/a especialista en enfermeria pediatrica': [
+    'enfermero/a especialista pediatrica',
+  ],
+  'medico/a del trabajo': ['medicina del trabajo'],
+  'odonto-estomatologo/a de atencion primaria': [
+    'odontoestomatologo/a atencion primaria',
+    'odontologo/a atencion primaria',
+  ],
 };
 
 /// Frases fijas de los carteles que no son categorías (dan falsos positivos).
@@ -48,6 +118,16 @@ const _fixes = <String, String>{
 
 /// Categorías de carteles que aún no tienen grupo: nunca van a TODOS.
 const _unmapped = ['maestro a industrial', 'jefe de equipo'];
+
+/// Palabras de categoría: si sobran tras reconocer, la propuesta es dudosa.
+/// Nunca puntúan para proponer; solo avisan de que falta algo por entender.
+const _doubtWords = [
+  'tecnico', 'tecnica', 'tecnicos', 'tecnicas', 'especialista', 'especialistas',
+  'enfermero', 'enfermera', 'enfermeros', 'enfermeras', 'medico', 'medica',
+  'medicos', 'facultativo', 'facultativa', 'fea', 'auxiliar', 'auxiliares',
+  'celador', 'celadora', 'ingeniero', 'ingeniera', 'administrativo',
+  'administrativa',
+];
 
 /// Temas generales que van a todos.
 const _strong = ['vih', 'sida', 'permisos', 'bolsa', 'carrera profesional', 'csif informa'];
@@ -71,22 +151,24 @@ List<String> _tokens(String phrase) => [
     if (!_connWords.contains(m.group(0)!)) m.group(0)!,
 ];
 
-/// Una palabra del nombre, con sus variantes de género y abreviaturas.
+/// Una palabra del nombre, con variantes de género, plural y abreviaturas.
 String _tokenPattern(String t) {
-  if (t == 'tec') return '(?:tec|tecnico a|tecnico|tecnica)';
+  if (t == 'tec') {
+    return '(?:tec|tecnic(?:o a|o|a)$_pl(?: as)?)';
+  }
   if (t == 'fea') {
-    return '(?:fea|facultativo a especialista de area|facultativo especialista de area)';
+    return '(?:fea|facultativo a especialista de area|facultativo especialista de area)$_pl';
   }
   final slash = t.indexOf('/');
   if (slash > 0) {
     final stem = t.substring(0, slash);
     if (stem.endsWith('o')) {
-      return '${stem.substring(0, stem.length - 1)}(?:o a|o|a)';
+      return '${stem.substring(0, stem.length - 1)}(?:o a|o|a)$_pl(?: as)?';
     }
-    return '$stem(?: a|a)?';
+    return '$stem(?: a|a)?$_pl(?: as)?';
   }
-  if (t.endsWith('o')) return '$t(?: a)?';
-  return t;
+  if (t.endsWith('o')) return '$t(?: a)?$_pl';
+  return '$t$_pl';
 }
 
 class _Cand {
@@ -96,9 +178,11 @@ class _Cand {
   final RegExp re;
 }
 
-/// Categorías reconocidas: nombre completo o sigla, primero las más largas,
-/// tachando lo ya reconocido. Nunca puntúa por palabras sueltas.
-List<Group> _matchCategories(String text, List<Group> groups) {
+typedef _Found = ({List<Group> groups, String rest});
+
+/// Categorías reconocidas: nombre completo o alias, primero las más largas,
+/// tachando lo ya reconocido. Devuelve también el texto que queda sin tachar.
+_Found _matchCategories(String text, List<Group> groups) {
   var hay = text;
   final cands = <_Cand>[];
   for (final g in groups) {
@@ -124,8 +208,15 @@ List<Group> _matchCategories(String text, List<Group> groups) {
     });
   }
   final ids = pos.keys.toList()..sort((a, b) => pos[a]!.compareTo(pos[b]!));
-  return [for (final id in ids) byId[id]!];
+  return (groups: [for (final id in ids) byId[id]!], rest: hay);
 }
+
+List<String> _doubtsIn(String rest, String hay) => [
+  for (final w in _doubtWords)
+    if (_has(rest, w)) w,
+  for (final k in _unmapped)
+    if (hay.contains(k)) k,
+];
 
 List<String> _collectives(String hay) {
   final levels = [
@@ -153,22 +244,31 @@ List<Group> _dedupe(List<Group> gs) {
   ];
 }
 
-Group? _todos(List<Group> groups) {
-  for (final g in groups) {
-    if (g.coversAll && !g.legacy && normalizeTerm(g.name) == 'todos') return g;
-  }
-  return null;
-}
+/// Todas las categorías con canal de Telegram (aviso general), sin repetir canal.
+List<Group> _allCategories(List<Group> groups) => _dedupe([
+  for (final g in groups)
+    if (!g.coversAll && !g.legacy && g.telegramChatId.isNotEmpty) g,
+]);
+String _doubtNote(List<String> d) =>
+    d.isEmpty ? '' : 'Sin reconocer: ${d.join(", ")}';
 
 /// Prioridad única: categorías > colectivo > general. Nunca dos niveles.
+/// [Proposal.safe] solo es true si no queda nada sin entender.
 Proposal proposeFor(String text, List<Group> groups) {
   final hay = _prep(text);
   if (hay.isEmpty) {
     return const Proposal(ProposalKind.none, [], note: 'Sin texto');
   }
-  final cats = _matchCategories(hay, groups);
-  if (cats.isNotEmpty) {
-    return Proposal(ProposalKind.categories, _dedupe(cats), safe: true);
+  final found = _matchCategories(hay, groups);
+  final doubts = _doubtsIn(found.rest, hay);
+  if (found.groups.isNotEmpty) {
+    return Proposal(
+      ProposalKind.categories,
+      _dedupe(found.groups),
+      safe: doubts.isEmpty,
+      doubts: doubts,
+      note: _doubtNote(doubts),
+    );
   }
   final cols = _collectives(hay);
   if (cols.isNotEmpty) {
@@ -180,8 +280,9 @@ Proposal proposeFor(String text, List<Group> groups) {
       return Proposal(
         ProposalKind.colectivo,
         _dedupe(gs),
-        safe: true,
-        note: cols.join(', '),
+        safe: doubts.isEmpty,
+        doubts: doubts,
+        note: doubts.isEmpty ? cols.join(', ') : _doubtNote(doubts),
       );
     }
   }
@@ -202,25 +303,37 @@ Proposal proposeFor(String text, List<Group> groups) {
   }
   final strong = _strong.any((k) => _has(hay, k));
   final weak = _weak.any((k) => _has(hay, k));
-  if (strong || weak) {
-    final todos = _todos(groups);
-    if (todos == null || todos.telegramChatId.isEmpty) {
+  if (strong) {
+    final all = _allCategories(groups);
+    if (all.isEmpty) {
       return const Proposal(
         ProposalKind.none,
         [],
-        note: 'No hay grupo TODOS con canal',
+        note: 'No hay grupos con canal',
       );
     }
     return Proposal(
       ProposalKind.general,
-      [todos],
-      safe: strong,
-      note: strong ? 'General' : 'General dudoso: revisar',
+      all,
+      safe: doubts.isEmpty,
+      doubts: doubts,
+      note: doubts.isEmpty
+          ? 'Aviso general: todas las categorias'
+          : _doubtNote(doubts),
     );
   }
-  return const Proposal(ProposalKind.none, [], note: 'Sin coincidencia clara');
+  if (weak) {
+    return const Proposal(
+      ProposalKind.none,
+      [],
+      note: 'Tema general dudoso (traslados, concurso, OPE): elegir a mano',
+    );
+  }  return const Proposal(ProposalKind.none, [], note: 'Sin coincidencia clara');
 }
 
-/// Compatibilidad: solo la lista de grupos propuestos.
-List<Group> proposeGroups(String text, List<Group> groups) =>
-    proposeFor(text, groups).groups;
+/// Compatibilidad: solo los grupos de una propuesta SEGURA.
+/// Si hay dudas devuelve vacío: nada se preselecciona a ciegas.
+List<Group> proposeGroups(String text, List<Group> groups) {
+  final p = proposeFor(text, groups);
+  return p.safe ? p.groups : const [];
+}

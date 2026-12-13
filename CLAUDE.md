@@ -1,72 +1,37 @@
+# Reglas de trabajo (delegado_hub)
 
-PS C:\Programacion\GrupoDifusion\delegado_hub> 
-PS C:\Programacion\GrupoDifusion\delegado_hub> Limpieza de grupos duplicados en Firestore (colección de grupos de delegado_hub). Usa las mismas credenciales que canales_auto/crear_canales.py. Script nuevo: canales_auto/dedup_grupos.py, con flags --simular (por defecto) y --aplicar.
->> 
->> 1) Backup: vuelca los 242 grupos completos (id + todos los campos) a canales_auto/grupos_backup_dedup_<timestamp>.json. Siempre, antes de cualquier borrado.
->> 
->> 2) Agrupa por telegramChatId (sin canal: no agrupar, tratar aparte). Por cada canal con >1 grupo conserva el de id más bajo (orden alfabético), salvo FEA Psicología Clínica: conserva EOC6LJ2OP0GQoF8W5m27. Antes de borrar, comprueba que todos los grupos del canal tengan mismo nombre y mismos filtros; si no, NO borres ese canal y lístalo como CONFLICTO.
->> 
->> 3) Borra además UpTBrvDjcIrYWGeTH4Lo (TFA), solo si no tiene telegramChatId y existe otro grupo "Técnico/a Función Administrativa".
->> 
->> 4) --simular imprime: conservados, a eliminar, conflictos y recuento final (esperado: 107 grupos, 134 duplicados + TFA eliminados). No escribe nada. --aplicar exige escribir "BORRAR" por teclado y usa batch.
->> 
->> 5) Avisa si telegramChatId de TCAE (-1006064500000) parece inválido (no llamar a Telegram; solo marcar el patrón de ceros finales) y lístalo en el informe sin modificarlo.
->> 
->> 6) En GroupsRepository (Dart): los grupos automáticos pasan a id determinista = slug del nombre normalizado (sin tildes, minúsculas, guiones); crear el mismo grupo hace set con merge y no pisa telegramChatId/inviteLink existentes. Haz lo mismo en crear_canales.py si crea grupos.
->> 
->> No ejecutes --aplicar. Ejecuta --simular y pégame la salida.
-En línea: 3 Carácter: 2
-+ 1) Backup: vuelca los 242 grupos completos (id + todos los campos) a  
-...
-+  ~
-Token ')' inesperado en la expresión o la instrucción.
-En línea: 5 Carácter: 2
-+ 2) Agrupa por telegramChatId (sin canal: no agrupar, tratar aparte).  
-...
-+  ~
-Token ')' inesperado en la expresión o la instrucción.
-En línea: 7 Carácter: 2
-+ 3) Borra además UpTBrvDjcIrYWGeTH4Lo (TFA), solo si no tiene telegram 
-...
-+  ~
-Token ')' inesperado en la expresión o la instrucción.
-En línea: 9 Carácter: 2
-+ 4) --simular imprime: conservados, a eliminar, conflictos y recuento  
-...
-+  ~
-Token ')' inesperado en la expresión o la instrucción.
-En línea: 9 Carácter: 6
-+ 4) --simular imprime: conservados, a eliminar, conflictos y recuento  
-...
-+      ~
-Falta una expresión después del operador unario '--'.
-En línea: 9 Carácter: 6
-+ 4) --simular imprime: conservados, a eliminar, conflictos y recuento  
-...
-+      ~~~~~~~
-Token 'simular' inesperado en la expresión o la instrucción.
-En línea: 11 Carácter: 2
-+ 5) Avisa si telegramChatId de TCAE (-1006064500000) parece inválido ( 
-...
-+  ~
-Token ')' inesperado en la expresión o la instrucción.
-En línea: 11 Carácter: 90
-+ ... e TCAE (-1006064500000) parece inválido (no llamar a Telegram; solo 
-m ...
-+                                                                  ~
-Falta el paréntesis de cierre ')' en la expresión.
-En línea: 11 Carácter: 130
-+ ... no llamar a Telegram; solo marcar el patrón de ceros finales) y 
-lísta ...
-+                                                                 ~
-Token ')' inesperado en la expresión o la instrucción.
-En línea: 13 Carácter: 2
-+ 6) En GroupsRepository (Dart): los grupos automáticos pasan a id dete 
-...
-+  ~
-Token ')' inesperado en la expresión o la instrucción.
-    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRec 
-   ordException
-    + FullyQualifiedErrorId : UnexpectedToken
- 
-PS C:\Programacion\GrupoDifusion\delegado_hub> 
+## Cómo trabajar
+- Responder en español, corto, una pregunta a la vez.
+- Claude mantiene la memoria del proyecto: al acabar cada tarea da el texto para añadir a docs\estado.md (y a docs\ideas.md si hay reglas nuevas). El usuario no tiene que recordarlo.
+- No suponer el contenido de archivos que no se han visto: pedir el comando que los vuelque.
+- Si hace falta probar o ajustar algo (por ejemplo la lectura de carteles), Claude pide por su cuenta las muestras que necesite: carteles, capturas, salidas de comandos.
+- No pasar a la siguiente fase sin el visto bueno del usuario.
+- No tocar Grupos, Funciones ni Censo salvo que se pida.
+
+## Entrega de código
+- Un único bloque PowerShell, ejecutado desde C:\Programacion\GrupoDifusion\delegado_hub.
+- Siempre que se entregue un archivo completo, incluir el comando para crearlo o sobrescribirlo.
+- Antes de cambiar un archivo: copia .bak y comprobar que el texto esperado existe; si no, no tocar nada.
+- Escribir en UTF8 sin BOM.
+- Ejecutar flutter analyze (y flutter test si hay pruebas) al final.
+
+## Compilación completa
+Cuando Claude lo vea necesario (cambios que hay que probar en web, móvil o Windows), incluye este comando al final del bloque:
+
+flutter pub get; if ($?) { flutter build web --release --pwa-strategy=none }; if ($?) { firebase deploy --only hosting --project delegado-hub-csif }; if ($?) { flutter build apk --release --dart-define-from-file=env.json }; if ($?) { flutter build windows --release --dart-define-from-file=env.json }; if ($?) { git add .; git commit -m "Actualizacion"; git push }
+
+Solo se lanza con analyze y test en verde, y con el visto bueno del usuario si la fase es nueva.
+
+## Apps Script
+- Máximo 3 archivos .gs (Code.gs, Contactos.gs, SyncAgenda.gs). No crear archivos nuevos: añadir funciones al final de uno de ellos.
+- Funciones que escriben: con SIMULACRO = true por defecto y copia de seguridad antes de escribir.
+
+## Datos y seguridad
+- Datos personales solo en Google Sheets y agenda, nunca en Firebase.
+- Tokens y claves fuera del código y de Git; tapar tokens en cualquier volcado.
+- No ejecutar borrados masivos sin simulación previa y confirmación.
+
+## Reglas de negocio
+- Aviso general = se envía a todas las categorías con canal (sin canal general, sin repetir canal). Si fallan algunos, solo se reintentan los fallidos. El historial lo agrupa en una línea.
+- Cartel con categorías = solo esos canales, sin repetir destino.
+- Cartel sin categoría ni colectivo claro: nunca se manda a todas; queda en Pendientes para revisar.

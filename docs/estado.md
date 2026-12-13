@@ -184,3 +184,12 @@ Falta:
 - Limpieza hecha: eliminadas pestaña FUERA DEL AGS (AGS Sur) y DESAFILIADOS (General). GAEL pasó al General con centro JEREZ. Hay duplicados de MOISES en DESAFILIADOS del AGS Sur (pendiente). Pendiente: moverBajasAntiguas (2 de VIRGEN DEL ROCIO).
 
 - Buscador del censo: ahora busca también por teléfono (matchesQuery en census_search.dart; últimos 9 dígitos, parcial desde 4 dígitos). Textos de ayuda actualizados.
+
+## Actualizacion 13/12/2026
+- Fase A (group_proposer.dart reescrito, test\group_proposer_test.dart): hecha, pendiente de visto bueno. proposeGroups solo devuelve grupos si la propuesta es segura. Siguiente: fase B (chips y boton Enviar en Pendientes, OCR tambien para lo que llega por el bot, subir limite de OCR).
+
+## Actualizacion 13/12/2026 (2)
+- Sin canal general TODOS: el aviso general (permisos, bolsa, VIH, carrera profesional, csif informa) se propone a todas las categorias con canal, sin repetir canal; traslados/concurso/OPE sin categorias no proponen nada.
+- Pendientes: campo sentTo en Firestore, al reintentar solo se envia a los grupos que faltan; los grupos sin canal no cuentan como fallo.
+- Historial: con mas de 12 grupos una sola linea (Enviado a X de Y grupos) mas los fallidos.
+- Pendiente de decidir: personas cuya categoria no tiene grupo.
