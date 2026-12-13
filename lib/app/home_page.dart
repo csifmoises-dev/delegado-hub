@@ -1,4 +1,4 @@
-﻿// lib/app/home_page.dart
+// lib/app/home_page.dart
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
@@ -11,7 +11,7 @@ import 'functions_page.dart';
 import 'theme/app_colors.dart';
 import 'theme/csif_logo.dart';
 
-const _functionsEmails = {'csifmoises@gmail.com'};
+const _functionsEmails = {'csifmoises@gmail.com', 'csifagsss@gmail.com'};
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.user});
@@ -145,7 +145,7 @@ class _HomePageState extends State<HomePage> {
                       : null,
                   icon: const Icon(Icons.apps),
                   label: Text(
-                    _canUseFunctions ? 'Funciones' : 'Funciones (restringido)',
+                    _canUseFunctions ? 'Difusión' : 'Difusión (restringido)',
                   ),
                 ),
                 const SizedBox(height: 12),
