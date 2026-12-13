@@ -1,0 +1,1228 @@
+
+===== lib\features\messages\compose_page.dart =====
+// lib/features/messages/compose_page.dart
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../channels/channel_sender.dart';
+import '../channels/telegram_sender.dart';
+import '../channels/whatsapp_share_sender.dart';
+import '../groups/group_model.dart';
+import '../groups/group_sections.dart';
+import '../groups/groups_repository.dart';
+import '../settings/bot_token_store.dart';
+import 'history_repository.dart';
+
+const _maxFiles = 10;
+
+String _size(int bytes) {
+  if (bytes >= 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  return '${(bytes / 1024).ceil()} KB';
+}
+
+class ComposePage extends StatefulWidget {
+  const ComposePage({super.key, required this.author});
+
+  final String author;
+
+  @override
+  State<ComposePage> createState() => _ComposePageState();
+}
+
+class _ComposePageState extends State<ComposePage> {
+  final _repo = GroupsRepository();
+  final _text = TextEditingController();
+  final Set<String> _selected = {};
+  final List<Attachment> _files = [];
+  bool _sending = false;
+  String? _report;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _pick() async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+      );
+      if (picked.isEmpty) return; // canceló
+      var skipped = false;
+      for (final f in picked) {
+        if (_files.length >= _maxFiles) {
+          skipped = true;
+          break;
+        }
+        final bytes = await f.readAsBytes();
+        _files.add(Attachment(name: f.name, bytes: bytes));
+      }
+      if (!mounted) return;
+      setState(() {});
+      if (skipped) _toast('Máximo $_maxFiles archivos.');
+    } catch (_) {
+      _toast('No se pudo leer el archivo.');
+    }
+  }
+
+  Future<void> _whatsapp() async {
+    final r = await WhatsappShareSender().send(
+      OutgoingMessage(text: _text.text),
+      '',
+    );
+    if (!r.ok) _toast(r.error ?? 'Error');
+  }
+
+  Future<void> _send(List<Group> groups) async {
+    final targets = groups.where((g) => _selected.contains(g.id)).toList();
+    setState(() {
+      _sending = true;
+      _report = null;
+    });
+    String token = '';
+    try {
+      token = await BotTokenStore().read();
+    } catch (_) {}
+    final sender = TelegramSender(token);
+    final lines = <String>[];
+    final results = <String, bool>{};
+    for (final g in targets) {
+      final r = await sender.send(
+        OutgoingMessage(text: _text.text, attachments: List.of(_files)),
+        g.telegramChatId,
+      );
+      results[g.name] = r.ok;
+      lines.add('${r.ok ? "✔" : "✘"} ${g.name}${r.ok ? "" : ": ${r.error}"}');
+    }
+    try {
+      final label = _files.isEmpty
+          ? ''
+          : '[Adjuntos: ${_files.map((f) => f.name).join(", ")}] ';
+      await HistoryRepository().add(
+        text: '$label${_text.text.trim()}',
+        author: widget.author,
+        results: results,
+      );
+    } catch (_) {
+      lines.add('(No se pudo guardar en el historial)');
+    }
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _report = lines.join('\n');
+    });
+  }
+
+  Widget _fileTile(int i) {
+    final f = _files[i];
+    return Card(
+      child: ListTile(
+        dense: true,
+        leading: f.isImage
+            ? SizedBox(
+                width: 48,
+                height: 48,
+                child: Image.memory(
+                  f.bytes,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const Icon(Icons.image),
+                ),
+              )
+            : const Icon(Icons.picture_as_pdf, size: 32),
+        title: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(_size(f.bytes.length)),
+        trailing: IconButton(
+          tooltip: 'Quitar adjunto',
+          icon: const Icon(Icons.close),
+          onPressed: () => setState(() => _files.removeAt(i)),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final len = _text.text.trim().length;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Redactar')),
+      body: StreamBuilder<List<Group>>(
+        stream: _repo.watchAll(),
+        builder: (context, snap) {
+          if (snap.hasError) {
+            return const Center(
+              child: Text('No se pudieron cargar los grupos.'),
+            );
+          }
+          if (!snap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final groups = snap.data!;
+          final canSend =
+              !_sending &&
+              (len > 0 || _files.isNotEmpty) &&
+              len <= telegramMaxText &&
+              _selected.isNotEmpty;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              TextField(
+                controller: _text,
+                minLines: 5,
+                maxLines: 12,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Mensaje',
+                  helperText: _files.isEmpty
+                      ? '$len / $telegramMaxText'
+                      : '$len / $telegramMaxText (pie de archivo hasta $telegramMaxCaption)',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _files.length >= _maxFiles ? null : _pick,
+                  icon: const Icon(Icons.attach_file),
+                  label: Text('Adjuntar (${_files.length}/$_maxFiles)'),
+                ),
+              ),
+              for (var i = 0; i < _files.length; i++) _fileTile(i),
+              const SizedBox(height: 16),
+              const Text(
+                'Enviar a:',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              for (final e in <MapEntry<String, List<Group>>>[
+                MapEntry(todasLasCategorias, groups),
+                ...groupBySection(groups).entries,
+              ])
+                ExpansionTile(
+                  key: ValueKey('sec-${e.key}'),
+                  initiallyExpanded: false,
+                  title: Text(
+                    e.key,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    '${e.value.length} grupos · '
+                    '${e.value.where((g) => _selected.contains(g.id)).length} seleccionados',
+                  ),
+                  children: [
+                    for (final g in e.value)
+                      CheckboxListTile(
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _selected.contains(g.id),
+                        title: Text(g.name),
+                        subtitle: g.telegramChatId.isEmpty
+                            ? const Text('Sin canal')
+                            : null,
+                        onChanged: g.telegramChatId.isEmpty
+                            ? null
+                            : (on) => setState(() {
+                                if (on == true) {
+                                  _selected.add(g.id);
+                                } else {
+                                  _selected.remove(g.id);
+                                }
+                              }),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: canSend ? () => _send(groups) : null,
+                    icon: const Icon(Icons.send),
+                    label: Text('Enviar a ${_selected.length} grupo(s)'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: len > 0 ? _whatsapp : null,
+                    icon: const Icon(Icons.chat),
+                    label: const Text('Abrir en WhatsApp'),
+                  ),
+                ],
+              ),
+              if (_report != null) ...[
+                const SizedBox(height: 16),
+                SelectableText(_report!),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+
+
+===== lib\features\inbox\group_proposer.dart =====
+// lib/features/inbox/group_proposer.dart
+import '../groups/group_model.dart';
+import '../groups/group_sections.dart';
+import '../groups/group_terms.dart';
+
+enum ProposalKind { categories, colectivo, general, none }
+
+/// Resultado de leer un cartel. [safe] = se puede enviar sin revisar.
+class Proposal {
+  const Proposal(
+    this.kind,
+    this.groups, {
+    this.safe = false,
+    this.note = '',
+    this.doubts = const [],
+  });
+
+  final ProposalKind kind;
+  final List<Group> groups;
+  final bool safe;
+  final String note;
+
+  /// Palabras de categoría que quedaron sin reconocer en el texto.
+  final List<String> doubts;
+}
+
+/// Palabras de enlace que pueden aparecer o faltar entre dos palabras del nombre.
+const _conn = r'(?: (?:de|del|en|la|las|el|los|y|e|para))*';
+const _connWords = {'de', 'del', 'en', 'la', 'las', 'el', 'los', 'y', 'e', 'para'};
+
+/// Plural opcional.
+const _pl = r'(?:e?s)?';
+
+/// Siglas y abreviaturas (clave = nombre del grupo normalizado).
+const _aliases = <String, List<String>>{
+  'tecnico/a en cuidados auxiliares de enfermeria': [
+    'tcae',
+    'auxiliar de enfermeria',
+    'aux enfermeria',
+  ],
+  'tecnico/a funcion administrativa': ['tfa', 'tfad'],
+  'tecnico/a medio funcion administrativa': ['tmfa'],
+  'tecnico/a especialista en mantenimiento de edificios e instalaciones industriales':
+      ['tmei', 'tmii'],
+  'tecnico/a especialista en radiodiagnostico': ['tec rx', 'tec radiodiagnostico'],
+  'tecnico/a especialista en laboratorio': ['tec laboratorio'],
+  'tecnico/a especialista en anatomia patologica': ['tec anatomia patologica'],
+  'tecnico/a especialista en documentacion sanitaria': [
+    'tec documentacion sanitaria',
+    'tec documentacion',
+  ],
+  'tecnico/a especialista en medicina nuclear': ['tec medicina nuclear'],
+  'tecnico/a especialista en radioterapia': ['tec radioterapia'],
+  'tecnico/a especialista dietetica y nutricion': ['tec dietetica nutricion'],
+  'tecnico/a en farmacia': ['tec farmacia'],
+  'tecnico/a especialista en informatica': ['tec informatica', 'tei'],
+  'tecnico/a superior en alojamiento': ['tec alojamiento'],
+  'tecnico/a especialista en electromedicina': ['tec electromedicina'],
+  'tecnico/a de promocion en donacion de sangre': ['tec promocion donacion sangre'],
+  'tecnico/a gestion documental, biblioteca y archivo': [
+    'tecnico/a gestion documental',
+  ],
+  'tecnico/a intermedio/a en prevencion de riesgos laborales': [
+    'tecnico/a intermedio/a prl',
+  ],
+  'tecnico/a superior en prevencion de riesgos laborales-ergonomia y psicosociologia aplicada':
+      ['tecnico/a superior prl ergonomia psicosociologia aplicada'],
+  'tecnico/a superior en prevencion de riesgos laborales-higiene industrial': [
+    'tecnico/a superior prl higiene industrial',
+  ],
+  'tecnico/a superior en prevencion de riesgos laborales-seguridad en el trabajo': [
+    'tecnico/a superior prl seguridad en el trabajo',
+  ],
+  'celador/a conductor/a': ['cel cond'],
+  'auxiliar administrativo/a': ['aux administrativo/a'],
+  'personal de oficio costurero/a': ['costurero/a'],
+  'personal de oficio peluquero/a': ['peluquero/a'],
+  'personal lavanderia - planchado': ['lavanderia planchado'],
+  'enfermero/a especialista en enfermeria del trabajo': [
+    'enfermero/a especialista del trabajo',
+    'enfermero/a del trabajo',
+  ],
+  'enfermero/a especialista en enfermeria de salud mental': [
+    'enfermero/a especialista salud mental',
+    'enfermero/a salud mental',
+  ],
+  'enfermero/a especialista en enfermeria obstetrico-ginecologica (matron/a)': [
+    'enfermero/a especialista obstetrico ginecologica',
+    'matron/a',
+  ],
+  'enfermero/a especialista en enfermeria familiar y comunitaria': [
+    'enfermero/a especialista familiar comunitaria',
+    'enfermero/a familiar comunitaria',
+  ],
+  'enfermero/a especialista en enfermeria pediatrica': [
+    'enfermero/a especialista pediatrica',
+  ],
+  'medico/a del trabajo': ['medicina del trabajo'],
+  'odonto-estomatologo/a de atencion primaria': [
+    'odontoestomatologo/a atencion primaria',
+    'odontologo/a atencion primaria',
+  ],
+};
+
+/// Frases fijas de los carteles que no son categorías (dan falsos positivos).
+const _noise = [
+  'via administrativa',
+  'contencioso administrativo',
+  'servicio de salud',
+  'area de salud',
+];
+
+/// Variantes de escritura de los carteles.
+const _fixes = <String, String>{
+  'venereologia': 'venerologia',
+  'ap digestivo': 'aparato digestivo',
+};
+
+/// Categorías de carteles que aún no tienen grupo: nunca van a TODOS.
+const _unmapped = ['maestro a industrial', 'jefe de equipo'];
+
+/// Palabras de categoría: si sobran tras reconocer, la propuesta es dudosa.
+/// Nunca puntúan para proponer; solo avisan de que falta algo por entender.
+const _doubtWords = [
+  'tecnico', 'tecnica', 'tecnicos', 'tecnicas', 'especialista', 'especialistas',
+  'enfermero', 'enfermera', 'enfermeros', 'enfermeras', 'medico', 'medica',
+  'medicos', 'facultativo', 'facultativa', 'fea', 'auxiliar', 'auxiliares',
+  'celador', 'celadora', 'ingeniero', 'ingeniera', 'administrativo',
+  'administrativa',
+];
+
+/// Temas generales que van a todos.
+const _strong = ['vih', 'sida', 'permisos', 'bolsa', 'carrera profesional', 'csif informa'];
+const _weak = ['traslados', 'ope', 'oposicion', 'concurso', 'listados'];
+
+bool _has(String hay, String k) => RegExp('(^| )$k( |\$)').hasMatch(hay);
+
+String _prep(String text) {
+  var t = ' ${termWords(text)} ';
+  for (final n in _noise) {
+    t = t.replaceAll(' $n ', '  ');
+  }
+  for (final e in _fixes.entries) {
+    t = t.replaceAll(' ${e.key} ', ' ${e.value} ');
+  }
+  return t.replaceAll(RegExp(r' +'), ' ').trim();
+}
+
+List<String> _tokens(String phrase) => [
+  for (final m in RegExp(r'[a-z0-9]+(?:/[a-z]+)?').allMatches(normalizeTerm(phrase)))
+    if (!_connWords.contains(m.group(0)!)) m.group(0)!,
+];
+
+/// Una palabra del nombre, con variantes de género, plural y abreviaturas.
+String _tokenPattern(String t) {
+  if (t == 'tec') {
+    return '(?:tec|tecnic(?:o a|o|a)$_pl(?: as)?)';
+  }
+  if (t == 'fea') {
+    return '(?:fea|facultativo a especialista de area|facultativo especialista de area)$_pl';
+  }
+  final slash = t.indexOf('/');
+  if (slash > 0) {
+    final stem = t.substring(0, slash);
+    if (stem.endsWith('o')) {
+      return '${stem.substring(0, stem.length - 1)}(?:o a|o|a)$_pl(?: as)?';
+    }
+    return '$stem(?: a|a)?$_pl(?: as)?';
+  }
+  if (t.endsWith('o')) return '$t(?: a)?$_pl';
+  return '$t$_pl';
+}
+
+class _Cand {
+  _Cand(this.group, this.len, this.re);
+  final Group group;
+  final int len;
+  final RegExp re;
+}
+
+typedef _Found = ({List<Group> groups, String rest});
+
+/// Categorías reconocidas: nombre completo o alias, primero las más largas,
+/// tachando lo ya reconocido. Devuelve también el texto que queda sin tachar.
+_Found _matchCategories(String text, List<Group> groups) {
+  var hay = text;
+  final cands = <_Cand>[];
+  for (final g in groups) {
+    if (g.coversAll || g.legacy) continue;
+    final phrases = <String>[g.name, ...?_aliases[normalizeTerm(g.name)]];
+    for (final p in phrases) {
+      final toks = _tokens(p);
+      if (toks.isEmpty) continue;
+      final body = toks.map(_tokenPattern).join('$_conn ');
+      cands.add(_Cand(g, toks.join(' ').length, RegExp('(^| )($body)(?= |\$)')));
+    }
+  }
+  cands.sort((a, b) => b.len.compareTo(a.len));
+  final pos = <String, int>{};
+  final byId = <String, Group>{};
+  for (final c in cands) {
+    hay = hay.replaceAllMapped(c.re, (m) {
+      final start = m.start + m.group(1)!.length;
+      final cur = pos[c.group.id];
+      if (cur == null || start < cur) pos[c.group.id] = start;
+      byId[c.group.id] = c.group;
+      return m.group(1)! + '#' * m.group(2)!.length;
+    });
+  }
+  final ids = pos.keys.toList()..sort((a, b) => pos[a]!.compareTo(pos[b]!));
+  return (groups: [for (final id in ids) byId[id]!], rest: hay);
+}
+
+List<String> _doubtsIn(String rest, String hay) => [
+  for (final w in _doubtWords)
+    if (_has(rest, w)) w,
+  for (final k in _unmapped)
+    if (hay.contains(k)) k,
+];
+
+List<String> _collectives(String hay) {
+  final levels = [
+    for (final l in const ['a1', 'a2', 'c1', 'c2'])
+      if (_has(hay, l)) l.toUpperCase(),
+  ];
+  final san = hay.contains('sanitari');
+  final gys = hay.contains('gestion y servicios') || _has(hay, 'gys');
+  final out = <String>[];
+  for (final l in levels) {
+    if (san) out.add('$l Sanitario');
+    if (gys) out.add('$l GyS');
+  }
+  if (_has(hay, 'grupo e')) out.add('Grupo E');
+  if (_has(hay, 'grupo a4')) out.add('Grupo A4');
+  return out;
+}
+
+/// Una sola vez por canal de Telegram.
+List<Group> _dedupe(List<Group> gs) {
+  final seen = <String>{};
+  return [
+    for (final g in gs)
+      if (g.telegramChatId.isEmpty || seen.add(g.telegramChatId)) g,
+  ];
+}
+
+/// Todas las categorías con canal de Telegram (aviso general), sin repetir canal.
+List<Group> _allCategories(List<Group> groups) => _dedupe([
+  for (final g in groups)
+    if (!g.coversAll && !g.legacy && g.telegramChatId.isNotEmpty) g,
+]);
+String _doubtNote(List<String> d) =>
+    d.isEmpty ? '' : 'Sin reconocer: ${d.join(", ")}';
+
+/// Prioridad única: categorías > colectivo > general. Nunca dos niveles.
+/// [Proposal.safe] solo es true si no queda nada sin entender.
+Proposal proposeFor(String text, List<Group> groups) {
+  final hay = _prep(text);
+  if (hay.isEmpty) {
+    return const Proposal(ProposalKind.none, [], note: 'Sin texto');
+  }
+  final found = _matchCategories(hay, groups);
+  final doubts = _doubtsIn(found.rest, hay);
+  if (found.groups.isNotEmpty) {
+    return Proposal(
+      ProposalKind.categories,
+      _dedupe(found.groups),
+      safe: doubts.isEmpty,
+      doubts: doubts,
+      note: _doubtNote(doubts),
+    );
+  }
+  final cols = _collectives(hay);
+  if (cols.isNotEmpty) {
+    final gs = [
+      for (final g in groups)
+        if (!g.coversAll && !g.legacy && cols.contains(sectionOf(g))) g,
+    ];
+    if (gs.isNotEmpty) {
+      return Proposal(
+        ProposalKind.colectivo,
+        _dedupe(gs),
+        safe: doubts.isEmpty,
+        doubts: doubts,
+        note: doubts.isEmpty ? cols.join(', ') : _doubtNote(doubts),
+      );
+    }
+  }
+  final hasLevel = const ['a1', 'a2', 'c1', 'c2'].any((l) => _has(hay, l));
+  if (hasLevel) {
+    return const Proposal(
+      ProposalKind.none,
+      [],
+      note: 'Colectivo sin aclarar (sanitario o gestion y servicios)',
+    );
+  }
+  if (_unmapped.any((k) => hay.contains(k))) {
+    return const Proposal(
+      ProposalKind.none,
+      [],
+      note: 'Categoria sin grupo: elegir a mano',
+    );
+  }
+  final strong = _strong.any((k) => _has(hay, k));
+  final weak = _weak.any((k) => _has(hay, k));
+  if (strong) {
+    final all = _allCategories(groups);
+    if (all.isEmpty) {
+      return const Proposal(
+        ProposalKind.none,
+        [],
+        note: 'No hay grupos con canal',
+      );
+    }
+    return Proposal(
+      ProposalKind.general,
+      all,
+      safe: doubts.isEmpty,
+      doubts: doubts,
+      note: doubts.isEmpty
+          ? 'Aviso general: todas las categorias'
+          : _doubtNote(doubts),
+    );
+  }
+  if (weak) {
+    return const Proposal(
+      ProposalKind.none,
+      [],
+      note: 'Tema general dudoso (traslados, concurso, OPE): elegir a mano',
+    );
+  }  return const Proposal(ProposalKind.none, [], note: 'Sin coincidencia clara');
+}
+
+/// Compatibilidad: solo los grupos de una propuesta SEGURA.
+/// Si hay dudas devuelve vacío: nada se preselecciona a ciegas.
+List<Group> proposeGroups(String text, List<Group> groups) {
+  final p = proposeFor(text, groups);
+  return p.safe ? p.groups : const [];
+}
+
+===== lib\features\inbox\ocr_reader.dart =====
+// lib/features/inbox/ocr_reader.dart
+export 'ocr_stub.dart' if (dart.library.io) 'ocr_mlkit.dart';
+
+===== lib\features\inbox\ocr_mlkit.dart =====
+// lib/features/inbox/ocr_mlkit.dart
+import 'dart:io' show Platform;
+
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+
+/// Lee el texto de una imagen en el propio móvil (solo Android).
+Future<String> readImageText(String path) async {
+  if (!Platform.isAndroid) return '';
+  final rec = TextRecognizer(script: TextRecognitionScript.latin);
+  try {
+    final r = await rec.processImage(InputImage.fromFilePath(path));
+    return r.text;
+  } catch (_) {
+    return '';
+  } finally {
+    await rec.close();
+  }
+}
+
+===== lib\features\inbox\ocr_stub.dart =====
+// lib/features/inbox/ocr_stub.dart
+Future<String> readImageText(String path) async => '';
+
+===== lib\features\inbox\pending_page.dart =====
+// lib/features/inbox/pending_page.dart
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
+
+import '../groups/group_model.dart';
+import '../groups/groups_repository.dart';
+import '../messages/history_repository.dart';
+import '../settings/bot_token_store.dart';
+import 'allowed_users_repository.dart';
+import 'inbox_item.dart';
+import 'group_proposer.dart';
+import 'pending_repository.dart';
+import 'telegram_forwarder.dart';
+import 'telegram_inbox.dart';
+
+String _left(DateTime created) {
+  final d = created
+      .add(const Duration(days: pendingDays))
+      .difference(DateTime.now())
+      .inDays;
+  return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
+}
+
+/// Minúsculas y sin tildes, para buscar en el desplegable.
+String _fold(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const to = 'aaaaeeeeiiiioooouuuun';
+  var r = s.toLowerCase();
+  for (var i = 0; i < from.length; i++) {
+    r = r.replaceAll(from[i], to[i]);
+  }
+  return r;
+}
+
+class PendingPage extends StatefulWidget {
+  const PendingPage({super.key, required this.isMaster, required this.author});
+
+  final bool isMaster;
+  final String author;
+
+  @override
+  State<PendingPage> createState() => _PendingPageState();
+}
+
+class _PendingPageState extends State<PendingPage> {
+  final _allowedRepo = AllowedUsersRepository();
+  final _repo = PendingRepository();
+  final _sel = <String, Set<String>>{};
+  final _shown = <String>{};
+  List<PendingEntry> _entries = [];
+  List<InboxItem> _blocked = [];
+  List<Group> _groups = [];
+  int _waiting = 0;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _toast(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      if (token.isEmpty) throw Exception('Falta el token del bot en Ajustes.');
+      final items = await TelegramInbox(token).fetch();
+      final allowed = await _allowedRepo.load();
+      final groups = await GroupsRepository().watchAll().first;
+      await _repo.purgeExpired();
+      var entries = await _repo.loadAll();
+      final ok = [
+        for (final i in items)
+          if (allowed.contains(i.senderId)) i,
+      ];
+      final blocked = [
+        for (final i in items)
+          if (!allowed.contains(i.senderId)) i,
+      ];
+      final report = await _repo.saveNew(ok, {for (final e in entries) e.id});
+      if (report.saved > 0) entries = await _repo.loadAll();
+      await _confirmHandled(token, items, report.handled);
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _blocked = blocked;
+        _groups = groups;
+        _waiting = report.skippedFull;
+        for (final e in entries) {
+          _sel.putIfAbsent(
+            e.id,
+            () => {
+              for (final g in proposeGroups(
+                '${e.item.text} ${e.ocrText}',
+                groups,
+              ))
+                if (!e.sentTo.contains(g.id)) g.id,
+            },
+          );
+        }
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'No se pudieron leer los mensajes: $e';
+      });
+    }
+  }
+
+  /// Quita de la cola de Telegram lo ya guardado (solo el tramo seguido).
+  Future<void> _confirmHandled(
+    String token,
+    List<InboxItem> items,
+    Set<int> handled,
+  ) async {
+    final sorted = [...items]..sort((a, b) => a.updateId.compareTo(b.updateId));
+    int? upTo;
+    for (final x in sorted) {
+      if (!handled.contains(x.updateId)) break;
+      upTo = x.updateId;
+    }
+    if (upTo == null) return;
+    try {
+      await TelegramForwarder(token).confirm(upTo + 1);
+    } catch (_) {}
+  }
+
+  Future<void> _authorize(int id) async {
+    await _allowedRepo.add(id);
+    await _load();
+  }
+
+  /// Descarga el archivo del pendiente y lo muestra (imagen o PDF).
+  Future<void> _openFile(PendingEntry e) async {
+    final fid = e.item.fileId;
+    if (fid.isEmpty) {
+      _toast('Este pendiente es anterior y no guardó el archivo. Los nuevos sí se podrán abrir.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final dio = Dio();
+      final info = await dio.get(
+        'https://api.telegram.org/bot$token/getFile',
+        queryParameters: {'file_id': fid},
+      );
+      final path = info.data['result']['file_path'] as String;
+      final r = await dio.get<List<int>>(
+        'https://api.telegram.org/file/bot$token/$path',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = Uint8List.fromList(r.data ?? []);
+      final low = path.toLowerCase();
+      final isPdf = low.endsWith('.pdf');
+      final isImg = RegExp(r'\.(jpe?g|png|webp|gif)$').hasMatch(low);
+      if (!mounted) return;
+      if (!isPdf && !isImg) {
+        _toast('Este tipo de archivo no se puede mostrar aquí: ${e.item.fileLabel}');
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(e.item.fileLabel)),
+            body: isPdf
+                ? PdfPreview(
+                    build: (_) async => bytes,
+                    useActions: false,
+                    canChangePageFormat: false,
+                  )
+                : InteractiveViewer(child: Center(child: Image.memory(bytes))),
+          ),
+        ),
+      );
+    } on DioException catch (err) {
+      _toast('No se pudo descargar: ${err.response?.data ?? err.message}');
+    } catch (err) {
+      _toast('Error: $err');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _discard(PendingEntry e) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.delete(e.id);
+      if (mounted) {
+        setState(() {
+          _entries = [
+            for (final x in _entries)
+              if (x.id != e.id) x,
+          ];
+          _sel.remove(e.id);
+        });
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Desplegable con buscador para elegir cualquier grupo.
+  Future<void> _pickGroups(PendingEntry e) async {
+    final current = _sel[e.id] ??= {};
+    final tmp = {...current};
+    var query = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setD) {
+          final q = _fold(query.trim());
+          final shown = [
+            for (final g in _groups)
+              if (q.isEmpty || _fold(g.name).contains(q)) g,
+          ];
+          return AlertDialog(
+            title: const Text('Elegir grupos'),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Buscar grupo',
+                    ),
+                    onChanged: (v) => setD(() => query = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('Ningún grupo coincide'))
+                        : ListView(
+                            children: [
+                              for (final g in shown)
+                                CheckboxListTile(
+                                  dense: true,
+                                  value: tmp.contains(g.id),
+                                  title: Text(g.name),
+                                  subtitle: g.telegramChatId.isEmpty
+                                      ? const Text('Sin canal de Telegram')
+                                      : null,
+                                  onChanged: (on) => setD(
+                                    () => on == true
+                                        ? tmp.add(g.id)
+                                        : tmp.remove(g.id),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text('Aceptar (${tmp.length})'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (accepted == true && mounted) {
+      setState(() {
+        current
+          ..clear()
+          ..addAll(tmp);
+      });
+    }
+  }
+
+  /// Si son muchos grupos, una sola línea de historial.
+  Map<String, bool> _collapse(Map<String, bool> r) {
+    if (r.length <= 12) return r;
+    final ok = r.values.where((v) => v).length;
+    return {
+      'Enviado a $ok de ${r.length} grupos': ok == r.length,
+      for (final x in r.entries)
+        if (!x.value) x.key: false,
+    };
+  }
+
+  Future<void> _send(PendingEntry e) async {
+    final ids = _sel[e.id] ?? {};
+    final all = _groups
+        .where((g) => ids.contains(g.id) && !e.sentTo.contains(g.id))
+        .toList();
+    final groups = [
+      for (final g in all)
+        if (g.telegramChatId.isNotEmpty) g,
+    ];
+    final noChannel = all.length - groups.length;
+    if (groups.isEmpty) {
+      _toast(
+        noChannel > 0
+            ? 'Los grupos elegidos no tienen canal.'
+            : 'Ya se envió a todos los grupos elegidos.',
+      );
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Enviar a estos grupos?'),
+        content: Text(
+          groups.length > 12
+              ? 'Aviso general a ${groups.length} canales.'
+              : groups.map((g) => g.name).join('\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final token = (await BotTokenStore().read()).trim();
+      final fwd = TelegramForwarder(token);
+      final results = <String, bool>{};
+      final sentIds = <String>[];
+      for (final g in groups) {
+        final r = await fwd.copy(
+          fromChatId: e.item.chatId,
+          messageId: e.item.messageId,
+          destination: g.telegramChatId,
+        );
+        results[g.name] = r.ok;
+        if (r.ok) sentIds.add(g.id);
+      }
+      if (sentIds.isNotEmpty) await _repo.markSent(e.id, sentIds);
+      final label = e.item.text.isNotEmpty ? e.item.text : e.item.fileLabel;
+      await HistoryRepository().add(
+        text: label,
+        author: widget.author,
+        results: _collapse(results),
+      );
+      final failed = results.entries
+          .where((x) => !x.value)
+          .map((x) => x.key)
+          .toList();
+      if (failed.isEmpty) {
+        await _repo.delete(e.id);
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id != e.id) x,
+            ];
+            _sel.remove(e.id);
+          });
+        }
+        _toast(
+          'Enviado a ${results.length} grupos'
+          '${noChannel > 0 ? " ($noChannel sin canal)" : ""}',
+        );
+      } else {
+        if (mounted) {
+          setState(() {
+            _entries = [
+              for (final x in _entries)
+                if (x.id == e.id) x.withSent(sentIds) else x,
+            ];
+            _sel[e.id]?.removeAll(sentIds);
+          });
+        }
+        final shown = failed.take(3).join(', ');
+        final more = failed.length > 3 ? ' y ${failed.length - 3} más' : '';
+        _toast(
+          'Fallaron ${failed.length}: $shown$more. Sigue en pendientes; '
+          'al reintentar solo se envía a los que faltan.',
+        );
+      }
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+  Widget _blockedCard(InboxItem i) {
+    return Card(
+      child: ListTile(
+        title: Text('Remitente no autorizado: ${i.senderName}'),
+        subtitle: Text('ID ${i.senderId}'),
+        trailing: widget.isMaster
+            ? TextButton(
+                onPressed: () => _authorize(i.senderId),
+                child: const Text('Autorizar'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _card(PendingEntry e) {
+    final i = e.item;
+    final sel = _sel[e.id] ??= {};
+    final chosen = [
+      for (final g in _groups)
+        if (sel.contains(g.id)) g,
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      i.fileLabel.isEmpty ? 'Texto' : i.fileLabel,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _pickGroups(e),
+                  icon: const Icon(Icons.arrow_drop_down),
+                  label: const Text('Elegir grupo'),
+                ),
+              ],
+            ),
+            if (i.text.isNotEmpty) Text(i.text),
+            if (i.fileLabel.isNotEmpty)
+              TextButton.icon(
+                onPressed: _busy ? null : () => _openFile(e),
+                icon: const Icon(Icons.visibility),
+                label: const Text('Ver archivo'),
+              ),
+            const SizedBox(height: 4),
+            Text(_left(e.createdAt), style: const TextStyle(fontSize: 12)),
+            if (e.sentTo.isNotEmpty)
+              Text(
+                'Ya enviado a ${e.sentTo.length} grupos. Solo se reenvía a los que faltan.',
+                style: const TextStyle(fontSize: 12),
+              ),
+            const SizedBox(height: 8),
+            if (!_shown.contains(e.id))
+              Row(
+                children: [
+                  Text(
+                    sel.isEmpty
+                        ? 'Sin propuesta'
+                        : '${sel.length} grupos seleccionados',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _shown.add(e.id)),
+                    child: const Text('Mostrar grupos'),
+                  ),
+                ],
+              )
+            else if (chosen.isEmpty)
+              const Text(
+                'Sin propuesta. Usa "Elegir grupo" para escoger destino.',
+                style: TextStyle(fontSize: 12),
+              )
+            else if (chosen.length > 12)
+              Row(
+                children: [
+                  Text(
+                    'Aviso general: ${chosen.length} canales',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : () => setState(() => sel.clear()),
+                    child: const Text('Quitar todos'),
+                  ),
+                ],
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final g in chosen)
+                    InputChip(
+                      label: Text(
+                        g.telegramChatId.isEmpty
+                            ? '${g.name} (sin canal)'
+                            : g.name,
+                      ),
+                      onDeleted: _busy
+                          ? null
+                          : () => setState(() => sel.remove(g.id)),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: _busy || sel.isEmpty ? null : () => _send(e),
+                  child: Text('Enviar (${sel.length})'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy ? null : () => _discard(e),
+                  child: const Text('Descartar'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = _entries.isEmpty && _blocked.isEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pendientes'),
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Text(_error!))
+          : empty
+          ? const Center(child: Text('No hay mensajes pendientes.'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  '${_entries.length} de $pendingMax pendientes · '
+                  'caducan a los $pendingDays días',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_waiting > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Lleno: $_waiting mensajes esperan en Telegram '
+                      '(se pierden a las 24 h). Envía o descarta alguno.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                for (final i in _blocked) _blockedCard(i),
+                for (final e in _entries) _card(e),
+              ],
+            ),
+    );
+  }
+}

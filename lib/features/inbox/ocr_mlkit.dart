@@ -1,10 +1,61 @@
 // lib/features/inbox/ocr_mlkit.dart
-import 'dart:io' show Platform;
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
-/// Lee el texto de una imagen en el propio móvil (solo Android).
+/// Script de PowerShell que usa el OCR integrado de Windows 11 (solo ASCII).
+const _winScript = r'''
+param($img, $out)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Storage.StorageFile, Windows.Foundation, ContentType = WindowsRuntime]
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, $tipo) { $t = $asTask.MakeGenericMethod($tipo).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if (-not $engine) { exit 1 }
+$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($img)) ([Windows.Storage.StorageFile])
+$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$bmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$res = Await ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+[IO.File]::WriteAllText($out, $res.Text, (New-Object System.Text.UTF8Encoding($false)))
+''';
+
+Future<String> _readWindows(String path) async {
+  Directory? dir;
+  try {
+    dir = await Directory.systemTemp.createTemp('ocr_');
+    final script = File('${dir.path}\\ocr.ps1');
+    final out = File('${dir.path}\\out.txt');
+    await script.writeAsString(_winScript);
+    await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      script.path,
+      '-img',
+      path,
+      '-out',
+      out.path,
+    ]).timeout(const Duration(seconds: 60));
+    return await out.exists() ? await out.readAsString() : '';
+  } catch (_) {
+    return '';
+  } finally {
+    try {
+      await dir?.delete(recursive: true);
+    } catch (_) {}
+  }
+}
+
+/// Lee el texto de una imagen en el propio equipo (Android y Windows).
 Future<String> readImageText(String path) async {
+  if (Platform.isWindows) return _readWindows(path);
   if (!Platform.isAndroid) return '';
   final rec = TextRecognizer(script: TextRecognitionScript.latin);
   try {
@@ -14,5 +65,23 @@ Future<String> readImageText(String path) async {
     return '';
   } finally {
     await rec.close();
+  }
+}
+
+/// Igual que [readImageText], pero con los bytes de la imagen.
+Future<String> readImageBytes(Uint8List bytes) async {
+  if (!Platform.isWindows && !Platform.isAndroid) return '';
+  Directory? dir;
+  try {
+    dir = await Directory.systemTemp.createTemp('ocr_img_');
+    final f = File('${dir.path}\\cartel.jpg');
+    await f.writeAsBytes(bytes);
+    return await readImageText(f.path);
+  } catch (_) {
+    return '';
+  } finally {
+    try {
+      await dir?.delete(recursive: true);
+    } catch (_) {}
   }
 }

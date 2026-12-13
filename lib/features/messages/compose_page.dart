@@ -1,4 +1,4 @@
-﻿// lib/features/messages/compose_page.dart
+// lib/features/messages/compose_page.dart
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +8,8 @@ import '../channels/whatsapp_share_sender.dart';
 import '../groups/group_model.dart';
 import '../groups/group_sections.dart';
 import '../groups/groups_repository.dart';
+import '../inbox/group_proposer.dart';
+import '../inbox/ocr_reader.dart';
 import '../settings/bot_token_store.dart';
 import 'history_repository.dart';
 
@@ -36,6 +38,9 @@ class _ComposePageState extends State<ComposePage> {
   final List<Attachment> _files = [];
   bool _sending = false;
   String? _report;
+  List<Group> _groups = [];
+  String _proposalNote = '';
+  bool _reading = false;
 
   @override
   void dispose() {
@@ -67,9 +72,55 @@ class _ComposePageState extends State<ComposePage> {
       if (!mounted) return;
       setState(() {});
       if (skipped) _toast('Máximo $_maxFiles archivos.');
+      await _propose();
     } catch (_) {
       _toast('No se pudo leer el archivo.');
     }
+  }
+
+  /// Lee el texto del mensaje y de las imágenes y marca los grupos si es seguro.
+  Future<void> _propose() async {
+    if (_groups.isEmpty) return;
+    setState(() {
+      _reading = true;
+      _proposalNote = '';
+    });
+    var ocr = '';
+    for (final f in _files) {
+      if (f.isImage) ocr += ' ${await readImageBytes(f.bytes)}';
+    }
+    final p = proposeFor('${_text.text} $ocr', _groups);
+    if (!mounted) return;
+    setState(() {
+      _reading = false;
+      final withChannel = [
+        for (final g in p.groups)
+          if (g.telegramChatId.isNotEmpty) g,
+      ];
+      if (p.safe && withChannel.isNotEmpty) {
+        _selected
+          ..clear()
+          ..addAll(withChannel.map((g) => g.id));
+        _proposalNote = p.kind == ProposalKind.general
+            ? 'Aviso general: ${withChannel.length} canales marcados. Revisa antes de enviar.'
+            : 'Propuesta: ${withChannel.map((g) => g.name).join(", ")}';
+      } else {
+        _proposalNote = p.note.isEmpty
+            ? 'Sin propuesta: elige los grupos a mano.'
+            : '${p.note}. Elige los grupos a mano.';
+      }
+    });
+  }
+
+  /// Si son muchos grupos, una sola línea de historial.
+  Map<String, bool> _collapse(Map<String, bool> r) {
+    if (r.length <= 12) return r;
+    final ok = r.values.where((v) => v).length;
+    return {
+      'Enviado a $ok de ${r.length} grupos': ok == r.length,
+      for (final x in r.entries)
+        if (!x.value) x.key: false,
+    };
   }
 
   Future<void> _whatsapp() async {
@@ -82,6 +133,26 @@ class _ComposePageState extends State<ComposePage> {
 
   Future<void> _send(List<Group> groups) async {
     final targets = groups.where((g) => _selected.contains(g.id)).toList();
+    if (targets.length > 12) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('¿Enviar a estos grupos?'),
+          content: Text('Aviso general a ${targets.length} canales.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Enviar'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
     setState(() {
       _sending = true;
       _report = null;
@@ -108,7 +179,7 @@ class _ComposePageState extends State<ComposePage> {
       await HistoryRepository().add(
         text: '$label${_text.text.trim()}',
         author: widget.author,
-        results: results,
+        results: _collapse(results),
       );
     } catch (_) {
       lines.add('(No se pudo guardar en el historial)');
@@ -164,6 +235,7 @@ class _ComposePageState extends State<ComposePage> {
             return const Center(child: CircularProgressIndicator());
           }
           final groups = snap.data!;
+          _groups = groups;
           final canSend =
               !_sending &&
               (len > 0 || _files.isNotEmpty) &&
@@ -195,6 +267,22 @@ class _ComposePageState extends State<ComposePage> {
                 ),
               ),
               for (var i = 0; i < _files.length; i++) _fileTile(i),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _reading || _sending ? null : _propose,
+                  icon: const Icon(Icons.auto_awesome),
+                  label: Text(_reading ? 'Leyendo cartel...' : 'Proponer grupos'),
+                ),
+              ),
+              if (_proposalNote.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _proposalNote,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
               const SizedBox(height: 16),
               const Text(
                 'Enviar a:',

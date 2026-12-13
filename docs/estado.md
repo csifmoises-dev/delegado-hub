@@ -193,3 +193,8 @@ Falta:
 - Pendientes: campo sentTo en Firestore, al reintentar solo se envia a los grupos que faltan; los grupos sin canal no cuentan como fallo.
 - Historial: con mas de 12 grupos una sola linea (Enviado a X de Y grupos) mas los fallidos.
 - Pendiente de decidir: personas cuya categoria no tiene grupo.
+
+## Actualizacion 13/12/2026 (3)
+- OCR de Windows 11 integrado (ocr_mlkit.dart, via powershell.exe con script temporal; sin paquetes nuevos). Android sigue con ML Kit; web sin OCR. Nueva funcion readImageBytes en ocr_reader.
+- Redactar: al adjuntar JPG/PNG lee el cartel, usa group_proposer y marca grupos solo si la propuesta es segura. Boton Proponer grupos, nota con lo propuesto o lo no reconocido, confirmacion con mas de 12 grupos e historial en una linea.
+- Pendiente: usar el OCR tambien en Pendientes para lo que llega por el bot (descargar el archivo y leerlo en Windows), abrir imagen del pendiente, revisar botones.
