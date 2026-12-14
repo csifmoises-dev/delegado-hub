@@ -90,7 +90,7 @@ Future<String> readImageBytes(Uint8List bytes) async {
   Directory? dir;
   try {
     dir = await Directory.systemTemp.createTemp('ocr_img_');
-    final f = File('${dir.path}\\cartel.jpg');
+    final f = File('${dir.path}${Platform.pathSeparator}cartel.jpg');
     await f.writeAsBytes(bytes);
     final r = await readImageText(f.path);
     if (r.trim().isEmpty && lastOcrError.isEmpty) {
