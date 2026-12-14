@@ -163,6 +163,36 @@ void main() {
     });
   });
 
+  test('cartel FEA Urologia: no se cuela Administrativo/a por el texto legal', () {
+    const t =
+        '11/12/26 CONCURSO DE TRASLADOS Listados definitivos (pendiente de '
+        'publicar en BOJA) FEA UROLOGÍA Plazas ofertadas: 59. Solicitudes: 50. '
+        'Excluidos/as: 2 personas, por motivo E10 (desistimiento). '
+        'La comisión de traslados, de esta categoría, no llegó a publicar la '
+        'resolución de aprobación de listado definitivo, porque se dio cuenta '
+        'de un error administrativo: había una persona que se veía como '
+        'excluida, por causa E06-E07 y realmente no era así. '
+        'Se aprueba el listado definitivo';
+    final p = proposeFor(t, groups);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {'FEA Urología'});
+  });
+
+  test('Auxiliar Administrativo/a y Administrativo/a se separan', () {
+    final solo = proposeFor('Plazas de Auxiliar Administrativo/a', groups);
+    expect(names(solo), {'Auxiliar Administrativo/a'});
+    final ambos = proposeFor(
+      'Plazas de Auxiliar Administrativo/a y Administrativo/a',
+      groups,
+    );
+    expect(names(ambos), {'Auxiliar Administrativo/a', 'Administrativo/a'});
+  });
+
+  test('error administrativo solo: no propone Administrativo/a', () {
+    final p = proposeFor('Concurso de traslados por un error administrativo', groups);
+    expect(names(p), isNot(contains('Administrativo/a')));
+  });
+
   test('plurales y abreviaturas', () {
     final p = proposeFor('Técnicos/as Especialistas en Laboratorio y celadores', groups);
     expect(names(p), contains('Técnico/a Especialista en Laboratorio'));

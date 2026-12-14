@@ -68,3 +68,5 @@ tools/canales_auto/config.json
 tools/canales_auto/sesion*
 tools/canales_auto/progreso.json
 tools/canales_auto/secrets/
+
+contextos/

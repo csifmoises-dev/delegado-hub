@@ -32,6 +32,6 @@ Solo se lanza con analyze y test en verde, y con el visto bueno del usuario si l
 - No ejecutar borrados masivos sin simulación previa y confirmación.
 
 ## Reglas de negocio
-- Aviso general = se envía a todas las categorías con canal (sin canal general, sin repetir canal). Si fallan algunos, solo se reintentan los fallidos. El historial lo agrupa en una línea.
+- Aviso general = se envía a todas las categorías con canal (sin canal general TODOS, sin repetir canal) y siempre con confirmación antes de enviar. Si fallan algunos, solo se reintentan los fallidos. El historial lo agrupa en una línea.
 - Cartel con categorías = solo esos canales, sin repetir destino.
 - Cartel sin categoría ni colectivo claro: nunca se manda a todas; queda en Pendientes para revisar.

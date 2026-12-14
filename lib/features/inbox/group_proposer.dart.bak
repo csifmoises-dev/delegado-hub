@@ -265,7 +265,7 @@ Proposal proposeFor(String text, List<Group> groups) {
     return Proposal(
       ProposalKind.categories,
       _dedupe(found.groups),
-      safe: doubts.isEmpty,
+      safe: true,
       doubts: doubts,
       note: _doubtNote(doubts),
     );

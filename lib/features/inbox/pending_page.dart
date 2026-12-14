@@ -526,6 +526,28 @@ class _PendingPageState extends State<PendingPage> {
               ],
             ),
             if (i.text.isNotEmpty) Text(i.text),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Ver lectura', style: TextStyle(fontSize: 12)),
+              children: [
+                Builder(
+                  builder: (_) {
+                    final pr = proposeFor('${e.item.text} ${e.ocrText}', _groups);
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: SelectableText(
+                        'Tipo: ${pr.kind.name}\n'
+                        'Seguro: ${pr.safe}\n'
+                        'Nota: ${pr.note}\n'
+                        'Grupos (${pr.groups.length}): ${pr.groups.take(8).map((g) => g.name).join(", ")}\n'
+                        'Leido: ${e.ocrText}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
             if (i.fileLabel.isNotEmpty)
               TextButton.icon(
                 onPressed: _busy ? null : () => _openFile(e),

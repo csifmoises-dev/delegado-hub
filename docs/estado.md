@@ -198,3 +198,15 @@ Falta:
 - OCR de Windows 11 integrado (ocr_mlkit.dart, via powershell.exe con script temporal; sin paquetes nuevos). Android sigue con ML Kit; web sin OCR. Nueva funcion readImageBytes en ocr_reader.
 - Redactar: al adjuntar JPG/PNG lee el cartel, usa group_proposer y marca grupos solo si la propuesta es segura. Boton Proponer grupos, nota con lo propuesto o lo no reconocido, confirmacion con mas de 12 grupos e historial en una linea.
 - Pendiente: usar el OCR tambien en Pendientes para lo que llega por el bot (descargar el archivo y leerlo en Windows), abrir imagen del pendiente, revisar botones.
+
+## Actualizacion 13/12/2026 (resumen de sesion)
+- Aviso general sin canal TODOS: va a todas las categorias con canal (sin repetir), con confirmacion ("Aviso general a N canales"), reintento solo de fallidos (campo sentTo en Firestore) e historial en una linea (mas de 12 grupos).
+- group_proposer: si el cartel nombra una categoria reconocida, se propone aunque queden palabras sin reconocer (van en la nota "Sin reconocer"). Sin categoria reconocida, queda a mano. Test ajustado.
+- OCR: Windows 11 integrado (ocr_mlkit.dart, powershell.exe con script temporal, readImageBytes), Android ML Kit, web sin OCR. lastOcrError para depurar.
+- Redactar: lee cada adjunto por separado (nota por cartel), envia junto a la suma de grupos. Boton Proponer grupos, vista previa ampliable, Marcar todos / Quitar todos por seccion. Pendiente quitar la nota de depuracion [Leido: ...].
+- Menu: "Funciones" pasa a "Difusion" con 4 botones (Pendientes App, Redactar, Historial, Grupos). Ajustes = engranaje arriba a la derecha (solo Master). Importar contactos quitado del menu (import_page.dart se conserva). Funciones habilitado para csifmoises@gmail.com y csifagsss@gmail.com.
+- Pendientes App: add_posters.dart (icono foto con "+": elige JPG/PNG/PDF, OCR del dispositivo, sube al canal almacen, guarda en Firestore solo referencia, file_id y texto leido). Escoba = Limpiar (seleccionar todo, borrar). "Ver lectura" por cartel (tipo, seguro, nota, grupos, texto leido; es diagnostico).
+- La Bandeja por carpeta (tray_page, folder_scanner) NO se ha creado: se sustituyo por Pendientes compartido en Firestore.
+- Probado en Windows con 4 carteles: lee bien. Pendiente probar APK y web.
+- Web: sin OCR, los carteles anadidos desde la web entran sin texto y quedan sin propuesta.
+- Pendiente: afinar Urologia y "Administrativo" que se cuela por el texto legal; probar APK; primer envio real solo a un canal de pruebas; quitar diagnosticos; decidir personas cuya categoria no tiene grupo; leer PDF; que la web lea el cartel en el primer dispositivo con OCR; vigilar carpeta en Windows; nivel B (envio automatico solo en lo claro); login csifagsss@gmail.com (comprobar en Firebase Authentication).

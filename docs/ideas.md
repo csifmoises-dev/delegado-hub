@@ -35,3 +35,10 @@
 - Caso de prueba (cartel 09.12.26, concurso de traslados): debe proponer solo Epidemiólogo/a Atención Primaria, Enfermero/a Especialista en Enfermería del Trabajo, Enfermero/a Especialista en Enfermería de Salud Mental y Téc. Salud Sanidad Ambiental.
 - Pendientes: poder abrir la imagen del pendiente al tocarla.
 - Siglas del proposer: tabla _aliases en group_proposer.dart (TCAE, TFA, TFAD, TMFA, TMEI). Para añadir otra, se escribe la clave con el nombre del grupo sin tildes y en minúsculas.
+
+## Reglas y decisiones (13/12/2026)
+- Aviso general = todas las categorias con canal, sin canal general TODOS, sin repetir canal, siempre con confirmacion. Cartel con categorias = solo esos canales. Cartel sin categoria reconocida: nada se marca, queda a mano.
+- Automatizacion de carteles de WhatsApp: sincronizar la carpeta de imagenes del movil al PC (FolderSync o Syncthing) y anadir con "Anadir carteles". WhatsApp no ofrece via oficial para leer chats. Nivel A = revisar y pulsar Enviar (actual). Nivel B = enviar solo lo claro (pendiente). No se recomienda envio totalmente automatico.
+- PDF: leer texto directo o rasterizar con printing y pasar por OCR (pendiente).
+- Web con OCR: descargar el cartel por file_id y leerlo en el primer dispositivo con OCR (pendiente).
+- Boton "He olvidado mi contrasena" en el login sigue pendiente.

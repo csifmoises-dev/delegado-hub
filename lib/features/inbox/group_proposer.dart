@@ -108,6 +108,14 @@ const _noise = [
   'contencioso administrativo',
   'servicio de salud',
   'area de salud',
+  'error administrativo',
+  'errores administrativos',
+  'procedimiento administrativo',
+  'acto administrativo',
+  'actos administrativos',
+  'recurso administrativo',
+  'silencio administrativo',
+  'resolucion administrativa',
 ];
 
 /// Variantes de escritura de los carteles.
