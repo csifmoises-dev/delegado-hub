@@ -219,4 +219,37 @@ void main() {
     expect(names(p), contains('Técnico/a Especialista en Laboratorio'));
     expect(names(p), contains('Celador/a'));
   });
-}
+
+  test('cartel 09.12.26 leido por Android ("/a" como "la"): 4 grupos', () {
+    const t =
+        '09.12.26 CONCURSO DE TRASLADOS CSIF Andalucía Sanidad Listados '
+        'Definitivos Publicada en BOJA resolución para la provisión de plazas '
+        'básicas vacantes de: Epidemiólogola de Atención Primaria Enfermero/a '
+        'Especialista en Enfermería del Trabajo Enfermerola Especialista en '
+        'Enfermería de Salud Mental Técnicola de Salud en Sanidad Ambiental '
+        'Las personas adjudicatarias cesarán en su plaza dentro de 3 días hábiles.';
+    final p = proposeFor(t, groups);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {
+      'Epidemiólogo/a Atención Primaria',
+      'Enfermero/a Especialista en Enfermería del Trabajo',
+      'Enfermero/a Especialista en Enfermería de Salud Mental',
+      'Téc. Salud Sanidad Ambiental',
+    });
+  });
+
+  test('cartel 11.12.26 leido por Android: Técnicola y Monitorla', () {
+    const t =
+        '11.12.26 CONCURSO DE TRASLADOS CSIF Listados Definitivos Andalucía '
+        'Sanidad Publicada en BOJA resolución para la provisión de plazas '
+        'básicas vacantes de: Técnicola Especialista en Laboratorio '
+        'Técnicola Especialista en Electromedicina Monitorla Las personas '
+        'adjudicatarias cesarán en su plaza.';
+    final p = proposeFor(t, groups);
+    expect(p.safe, isTrue, reason: p.note);
+    expect(names(p), {
+      'Técnico/a Especialista en Laboratorio',
+      'Técnico/a Especialista en Electromedicina',
+      'Monitor',
+    });
+  });}

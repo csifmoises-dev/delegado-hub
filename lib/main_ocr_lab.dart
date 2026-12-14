@@ -3,12 +3,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'features/inbox/ocr_mlkit.dart';
@@ -87,7 +86,6 @@ class _OcrLabState extends State<OcrLab> {
     final picked = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['jpg', 'jpeg', 'png'],
-      allowMultiple: true,
     );
     if (picked.isEmpty) return;
     setState(() {

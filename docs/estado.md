@@ -216,3 +216,20 @@ Falta:
 - Cartel 03.12 (Bolsa A1 y A2 sanitarios): en gris se leia "A!" y el proposer proponia solo A2 Sanitario (10 grupos) como seguro. Corregido en group_proposer.dart: alias OCR (a/al/ai + "y A2/C1/C2" = A1) y colectivo con nivel colgando = no seguro. Tests nuevos.
 - Orig no se usa en la web: sin el texto rosa caeria en aviso general (106).
 - Pendiente: integrar OCR web (gris) en la app, leer PDF, probar APK.
+## Actualizacion 14/12/2026
+- Prueba OCR web (tools\ocr_web_prueba, comparar.ps1): variante elegida para la web = GRIS (12 de 13 carteles igual que Windows; orig falla en 3 porque pierde los titulos en recuadro de color; inv y combo no aportan).
+- Cartel 03.12 (Bolsa A1 y A2 sanitarios): la web leia "A!" y el proposer proponia solo A2 Sanitario (10 grupos) como seguro. Corregido en group_proposer.dart: alias OCR (a/al/ai + "y A2/C1/C2" = A1) y colectivo con nivel colgando = no seguro. Dos tests nuevos, 15 en verde, analyze limpio.
+- Orig no se usa en la web: sin el texto rosa caeria en aviso general (106 grupos).
+- Pendiente: integrar el OCR web (gris) en la app, leer PDF, probar APK.
+
+## Actualizacion 14/12/2026 (2)
+- OCR web integrado: Tesseract.js con lectura en gris. Archivos: web/ocr/ (lib, lang, ocr_web.js), lib/features/inbox/ocr_web.dart, ocr_reader.dart (export condicional js_interop) y script en web/index.html. readImageBytes ya lee en web, asi que Redactar y Pendientes App funcionan igual que en Windows.
+- Limite de texto OCR sigue en 1500 caracteres (_maxOcr en add_posters.dart).
+- Pendiente: probar en la web publicada (cartel 03.12, Urologia), leer PDF, probar APK.
+
+## Actualizacion 14/12/2026 (2)
+- Prueba OCR Android (laboratorio, 11 carteles, variantes orig / gris / gris sin ampliar): ML Kit lee bien los titulos en recuadro con la imagen original. El gris ampliado empeora (ŞIF, activVo, LISTAD0). Decision: Android sigue con orig, sin preprocesar.
+- ML Kit lee "/a" como "la" (Tecnicola, Epidemiologola, Enfermerola, Monitorla). group_proposer.dart admite "ola" y "la" en las palabras con barra. Tests nuevos con texto real del movil.
+- readImageBytes usa Platform.pathSeparator (antes dejaba archivos sueltos en la cache de Android).
+- lib/main_ocr_lab.dart: APK de laboratorio (flutter build apk -t lib/main_ocr_lab.dart). No forma parte de la app.
+- Pendiente: token del bot en el APK (se pierde), probar Varios en el APK, leer PDF, integrar OCR web en la app.

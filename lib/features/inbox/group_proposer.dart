@@ -168,18 +168,19 @@ List<String> _tokens(String phrase) => [
 /// Una palabra del nombre, con variantes de género, plural y abreviaturas.
 String _tokenPattern(String t) {
   if (t == 'tec') {
-    return '(?:tec|tecnic(?:o a|o|a)$_pl(?: as)?)';
+    return '(?:tec|tecnic(?:o a|ola|o|a)$_pl(?: as)?)';
   }
   if (t == 'fea') {
     return '(?:fea|facultativo a especialista de area|facultativo especialista de area)$_pl';
   }
+  if (t == 'monitor') return 'monitor(?: a|a|la)?$_pl';
   final slash = t.indexOf('/');
   if (slash > 0) {
     final stem = t.substring(0, slash);
     if (stem.endsWith('o')) {
-      return '${stem.substring(0, stem.length - 1)}(?:o a|o|a)$_pl(?: as)?';
+      return '${stem.substring(0, stem.length - 1)}(?:o a|ola|o|a)$_pl(?: as)?';
     }
-    return '$stem(?: a|a)?$_pl(?: as)?';
+    return '$stem(?: a|a|la)?$_pl(?: as)?';
   }
   if (t.endsWith('o')) return '$t(?: a)?$_pl';
   return '$t$_pl';
