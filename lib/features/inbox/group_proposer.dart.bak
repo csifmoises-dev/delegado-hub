@@ -108,6 +108,14 @@ const _noise = [
   'contencioso administrativo',
   'servicio de salud',
   'area de salud',
+  'error administrativo',
+  'errores administrativos',
+  'procedimiento administrativo',
+  'acto administrativo',
+  'actos administrativos',
+  'recurso administrativo',
+  'silencio administrativo',
+  'resolucion administrativa',
 ];
 
 /// Variantes de escritura de los carteles.
@@ -143,7 +151,13 @@ String _prep(String text) {
   for (final e in _fixes.entries) {
     t = t.replaceAll(' ${e.key} ', ' ${e.value} ');
   }
-  return t.replaceAll(RegExp(r' +'), ' ').trim();
+  t = ' ${t.replaceAll(RegExp(r' +'), ' ').trim()} ';
+  // OCR: "A1" leido como "A!" / "Al" / "Ai" delante de "y A2/C1/C2".
+  t = t.replaceAllMapped(
+    RegExp(r' (?:a|al|ai) y (a2|c1|c2) '),
+    (m) => ' a1 y ${m[1]} ',
+  );
+  return t.trim();
 }
 
 List<String> _tokens(String phrase) => [

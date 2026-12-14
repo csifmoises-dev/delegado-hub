@@ -1,0 +1,53 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:delegado_hub/features/groups/group_model.dart';
+import 'package:delegado_hub/features/groups/group_sections.dart';
+import 'package:delegado_hub/features/inbox/group_proposer.dart';
+
+void main() {
+  test('comparar OCR web contra Windows', () {
+    final groups = <Group>[];
+    var n = 0;
+    for (final s in groupSections) {
+      for (final name in s.groupNames) {
+        n++;
+        groups.add(Group(id: 'g$n', name: name, categories: [name], telegramChatId: '-100$n'));
+      }
+    }
+    groups.add(const Group(id: 'todos', name: 'TODOS', telegramChatId: '-1009999'));
+    Set<String> prop(String t) => {for (final g in proposeGroups(t, groups)) g.name};
+    final win = {
+      for (final e in jsonDecode(File('contextos/ocr_carteles_windows.json').readAsStringSync()) as List)
+        e['name'] as String: e['text'] as String,
+    };
+    final web = jsonDecode(File('contextos/ocr_carteles_web.json').readAsStringSync()) as List;
+    final ok = <String, int>{};
+    final tot = <String, int>{};
+    final sb = StringBuffer();
+    for (final e in web) {
+      final name = e['name'] as String;
+      if (name.contains('20.40.04') || !win.containsKey(name)) continue;
+      final ref = prop(win[name]!.replaceAll(RegExp(r'\s+'), ' '));
+      sb.writeln('===== $name (referencia Windows: ${ref.length} grupos) =====');
+      for (final v in (e['variants'] as Map).entries) {
+        final got = prop(v.value as String);
+        tot[v.key] = (tot[v.key] ?? 0) + 1;
+        final same = got.length == ref.length && got.containsAll(ref);
+        if (same) ok[v.key] = (ok[v.key] ?? 0) + 1;
+        sb.writeln('  ${v.key}: ${same ? "IGUAL" : "DISTINTO"} (${got.length} grupos)');
+        if (!same && ref.length <= 12) {
+          final falta = ref.difference(got);
+          final sobra = got.difference(ref);
+          if (falta.isNotEmpty) sb.writeln('     falta: ${falta.join(" | ")}');
+          if (sobra.isNotEmpty && sobra.length <= 12) sb.writeln('     sobra: ${sobra.join(" | ")}');
+        }
+      }
+    }
+    final head = StringBuffer('RESUMEN (carteles con el mismo resultado que Windows)\n');
+    for (final k in tot.keys) {
+      head.writeln('  $k: ${ok[k] ?? 0} de ${tot[k]}');
+    }
+    File('contextos/informe_comparacion_ocr.txt').writeAsStringSync('$head\n$sb');
+  });
+}

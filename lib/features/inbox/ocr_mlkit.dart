@@ -54,7 +54,11 @@ Future<String> _readWindows(String path) async {
       if (lastOcrError.isEmpty) lastOcrError = 'no se creo out.txt: ${pr.stderr}';
       return '';
     }
-    return await out.readAsString();
+    final txt = await out.readAsString();
+    if (txt.trim().isEmpty && lastOcrError.isEmpty) {
+      lastOcrError = 'Windows no encontro texto en la imagen';
+    }
+    return txt;
   } catch (e) {
     lastOcrError = '$e';
     return '';
@@ -88,7 +92,11 @@ Future<String> readImageBytes(Uint8List bytes) async {
     dir = await Directory.systemTemp.createTemp('ocr_img_');
     final f = File('${dir.path}\\cartel.jpg');
     await f.writeAsBytes(bytes);
-    return await readImageText(f.path);
+    final r = await readImageText(f.path);
+    if (r.trim().isEmpty && lastOcrError.isEmpty) {
+      lastOcrError = 'imagen guardada (${bytes.length} B), OCR sin texto';
+    }
+    return r;
   } catch (_) {
     return '';
   } finally {

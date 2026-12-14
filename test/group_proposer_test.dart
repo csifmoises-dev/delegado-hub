@@ -193,6 +193,27 @@ void main() {
     expect(names(p), isNot(contains('Administrativo/a')));
   });
 
+  test('bolsa leida por la web ("A!" por A1): A1 y A2 sanitarios', () {
+    const t =
+        'CSIF INFORMA BOLSA SAS La incidencia detectada en el Autobaremo de '
+        'Bolsa de A! y A2 sanitarios, por la cual se incluia de oficio el titulo';
+    final p = proposeFor(t, groups);
+    expect(p.kind, ProposalKind.colectivo);
+    expect(p.safe, isTrue, reason: p.note);
+    final esperado = {
+      for (final g in groups)
+        if (const ['A1 Sanitario', 'A2 Sanitario'].contains(sectionOf(g))) g.name,
+    };
+    expect(names(p), esperado);
+  });
+
+  test('colectivo con un nivel colgando: no es seguro', () {
+    const t = 'Bolsa de Autobaremo y A2 sanitarios';
+    final p = proposeFor(t, groups);
+    expect(p.safe, isFalse);
+    expect(proposeGroups(t, groups), isEmpty);
+  });
+
   test('plurales y abreviaturas', () {
     final p = proposeFor('Técnicos/as Especialistas en Laboratorio y celadores', groups);
     expect(names(p), contains('Técnico/a Especialista en Laboratorio'));

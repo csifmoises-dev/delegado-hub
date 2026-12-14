@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>Prueba OCR web</title>
+<style>body{font-family:sans-serif;margin:20px;max-width:1000px}pre{background:#f3f3f3;padding:8px;white-space:pre-wrap}label{margin-right:12px}</style></head>
+<body>
+<h2>Prueba OCR web (Tesseract.js)</h2>
+<p><input type="file" id="f" multiple accept="image/*"></p>
+<p>Variantes: <label><input type="checkbox" id="vo" checked> original</label>
+<label><input type="checkbox" id="vg" checked> gris</label>
+<label><input type="checkbox" id="vi" checked> invertida</label>
+Modo: <select id="psm"><option value="3">3 automatico</option><option value="11">11 texto disperso</option><option value="6">6 bloque</option></select></p>
+<p><button id="go">Leer</button> <button id="dl" disabled>Descargar JSON</button> <span id="st"></span></p>
+<progress id="pr" value="0" max="1" style="width:100%"></progress>
+<div id="out"></div>
+<script src="lib/tesseract.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let results = [];
+const O = location.origin;
+function loadImg(file) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+function draw(img) {
+  const s = Math.min(3, Math.max(1, 2400 / img.naturalWidth));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+function gray(c, invert) {
+  const x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  const g = new Uint8Array(p.length / 4); let mn = 255, mx = 0;
+  for (let i = 0, j = 0; i < p.length; i += 4, j++) { const v = Math.round(0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]); g[j] = v; if (v < mn) mn = v; if (v > mx) mx = v; }
+  const r = Math.max(1, mx - mn);
+  for (let i = 0, j = 0; i < p.length; i += 4, j++) { let v = Math.round((g[j] - mn) * 255 / r); if (invert) v = 255 - v; p[i] = p[i + 1] = p[i + 2] = v; }
+  x.putImageData(d, 0, 0); return c;
+}
+const flat = t => t.replace(/\s+/g, ' ').trim();
+$('go').onclick = async () => {
+  const files = [...$('f').files];
+  if (!files.length) { $('st').textContent = 'Elige imagenes.'; return; }
+  const vars = []; if ($('vo').checked) vars.push('orig'); if ($('vg').checked) vars.push('gris'); if ($('vi').checked) vars.push('inv');
+  if (!vars.length) { $('st').textContent = 'Marca alguna variante.'; return; }
+  $('go').disabled = true; $('dl').disabled = true; results = []; $('out').innerHTML = '';
+  const total = files.length * vars.length; let done = 0;
+  $('pr').max = total; $('pr').value = 0;
+  try {
+    $('st').textContent = 'Cargando motor y modelo...';
+    const worker = await Tesseract.createWorker('spa', 1, { workerPath: O + '/lib/worker.min.js', corePath: O + '/lib/core', langPath: O + '/lang' });
+    await worker.setParameters({ tessedit_pageseg_mode: $('psm').value });
+    for (const f of files) {
+      const img = await loadImg(f); const row = { name: f.name, variants: {}, ms: {} };
+      for (const v of vars) {
+        $('st').textContent = f.name + ' (' + v + ')';
+        const t0 = performance.now(); let c = draw(img);
+        if (v === 'gris') c = gray(c, false); if (v === 'inv') c = gray(c, true);
+        const r = await worker.recognize(c);
+        row.variants[v] = flat(r.data.text); row.ms[v] = Math.round(performance.now() - t0);
+        $('pr').value = ++done;
+      }
+      if (row.variants.orig !== undefined && row.variants.inv !== undefined) row.variants.combo = row.variants.orig + ' ' + row.variants.inv;
+      results.push(row);
+      const div = document.createElement('div');
+      div.innerHTML = '<b>' + f.name + '</b><pre>' + Object.entries(row.variants).map(([k, t]) => k + ' (' + (row.ms[k] || '') + ' ms): ' + t.slice(0, 220)).join('\n\n') + '</pre>';
+      $('out').appendChild(div);
+    }
+    await worker.terminate();
+    $('st').textContent = 'Listo. Descarga el JSON.'; $('dl').disabled = false;
+  } catch (e) { $('st').textContent = 'Error: ' + e; console.error(e); }
+  $('go').disabled = false;
+};
+$('dl').onclick = () => {
+  const b = new Blob([JSON.stringify(results, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'ocr_carteles_web.json'; a.click();
+};
+</script></body></html>

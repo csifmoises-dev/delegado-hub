@@ -151,7 +151,13 @@ String _prep(String text) {
   for (final e in _fixes.entries) {
     t = t.replaceAll(' ${e.key} ', ' ${e.value} ');
   }
-  return t.replaceAll(RegExp(r' +'), ' ').trim();
+  t = ' ${t.replaceAll(RegExp(r' +'), ' ').trim()} ';
+  // OCR: "A1" leido como "A!" / "Al" / "Ai" delante de "y A2/C1/C2".
+  t = t.replaceAllMapped(
+    RegExp(r' (?:a|al|ai) y (a2|c1|c2) '),
+    (m) => ' a1 y ${m[1]} ',
+  );
+  return t.trim();
 }
 
 List<String> _tokens(String phrase) => [
@@ -285,12 +291,20 @@ Proposal proposeFor(String text, List<Group> groups) {
         if (!g.coversAll && !g.legacy && cols.contains(sectionOf(g))) g,
     ];
     if (gs.isNotEmpty) {
+      // "x y A2" con un solo nivel reconocido: el otro nivel se leyo mal.
+      final nLv = const ['a1', 'a2', 'c1', 'c2'].where((l) => _has(hay, l)).length;
+      final dangling =
+          nLv < 2 && RegExp(r'(^| )y (a1|a2|c1|c2)( |$)').hasMatch(hay);
       return Proposal(
         ProposalKind.colectivo,
         _dedupe(gs),
-        safe: doubts.isEmpty,
+        safe: doubts.isEmpty && !dangling,
         doubts: doubts,
-        note: doubts.isEmpty ? cols.join(', ') : _doubtNote(doubts),
+        note: dangling
+            ? 'Colectivo mal leido (falta un nivel): revisar'
+            : doubts.isEmpty
+            ? cols.join(', ')
+            : _doubtNote(doubts),
       );
     }
   }

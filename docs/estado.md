@@ -210,3 +210,9 @@ Falta:
 - Probado en Windows con 4 carteles: lee bien. Pendiente probar APK y web.
 - Web: sin OCR, los carteles anadidos desde la web entran sin texto y quedan sin propuesta.
 - Pendiente: afinar Urologia y "Administrativo" que se cuela por el texto legal; probar APK; primer envio real solo a un canal de pruebas; quitar diagnosticos; decidir personas cuya categoria no tiene grupo; leer PDF; que la web lea el cartel en el primer dispositivo con OCR; vigilar carpeta en Windows; nivel B (envio automatico solo en lo claro); login csifagsss@gmail.com (comprobar en Firebase Authentication).
+
+## Actualizacion 14/12/2026
+- Prueba OCR web (tools\ocr_web_prueba, comparar.ps1): variante elegida para la web = GRIS (12 de 13 carteles igual que Windows; orig falla en 3 porque pierde los titulos en recuadro de color; combo e inv no aportan).
+- Cartel 03.12 (Bolsa A1 y A2 sanitarios): en gris se leia "A!" y el proposer proponia solo A2 Sanitario (10 grupos) como seguro. Corregido en group_proposer.dart: alias OCR (a/al/ai + "y A2/C1/C2" = A1) y colectivo con nivel colgando = no seguro. Tests nuevos.
+- Orig no se usa en la web: sin el texto rosa caeria en aviso general (106).
+- Pendiente: integrar OCR web (gris) en la app, leer PDF, probar APK.

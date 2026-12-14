@@ -70,3 +70,9 @@ tools/canales_auto/progreso.json
 tools/canales_auto/secrets/
 
 contextos/
+
+dist/
+
+tools/ocr_web_prueba/node_modules/
+tools/ocr_web_prueba/lib/
+tools/ocr_web_prueba/lang/
