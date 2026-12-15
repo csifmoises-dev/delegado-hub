@@ -43,7 +43,14 @@ service cloud.firestore {
 
     match /pending/{id} {
       allow read, create, delete: if isMember();
-      allow update: if false;
+      allow update: if isMember()
+        && request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['sentTo', 'autoState', 'autoAt', 'autoTargets', 'autoNote', 'autoProgress', 'claimBy', 'claimUntil']);
+    }
+
+    match /settings/{id} {
+      allow read: if isMember();
+      allow write: if isMaster();
     }
 
     match /{document=**} {

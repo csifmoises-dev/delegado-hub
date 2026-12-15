@@ -11,7 +11,7 @@ import 'functions_page.dart';
 import 'theme/app_colors.dart';
 import 'theme/csif_logo.dart';
 
-const _functionsEmails = {'csifmoises@gmail.com'};
+const _functionsEmails = {'csifmoises@gmail.com', 'csifagsss@gmail.com'};
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.user});

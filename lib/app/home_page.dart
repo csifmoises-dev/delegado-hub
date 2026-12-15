@@ -1,8 +1,11 @@
 // lib/app/home_page.dart
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../features/census/census_hub_page.dart';
+import '../features/inbox/auto_sender.dart';
 import '../features/inbox/share_importer.dart';
 import '../features/inbox/share_receiver.dart';
 import '../features/users/app_user.dart';
@@ -24,6 +27,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   bool _busy = false;
+  Timer? _autoTimer;
 
   bool get _canUseFunctions =>
       kDebugMode ||
@@ -33,11 +37,22 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     ShareReceiver.listen(_checkShared);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkShared());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkShared();
+      if (_canUseFunctions) {
+        unawaited(AutoSender.runDue(widget.user.name, force: true));
+      }
+    });
+    _autoTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_canUseFunctions) {
+        unawaited(AutoSender.runDue(widget.user.name));
+      }
+    });
   }
 
   @override
   void dispose() {
+    _autoTimer?.cancel();
     ShareReceiver.stop();
     super.dispose();
   }

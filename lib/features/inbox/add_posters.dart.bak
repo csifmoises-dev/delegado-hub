@@ -18,7 +18,6 @@ Future<String> pickAndUploadPosters(String author) async {
   final picked = await FilePicker.pickFiles(
     type: FileType.custom,
     allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
-    allowMultiple: true,
   );
   if (picked.isEmpty) return '';
   final repo = PendingRepository();

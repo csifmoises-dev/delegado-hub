@@ -1,4 +1,5 @@
 // lib/features/messages/compose_page.dart
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,12 +9,14 @@ import '../channels/whatsapp_share_sender.dart';
 import '../groups/group_model.dart';
 import '../groups/group_sections.dart';
 import '../groups/groups_repository.dart';
+import '../inbox/add_posters.dart' show submitPosters;
+import '../inbox/auto_settings.dart';
 import '../inbox/group_proposer.dart';
 import '../inbox/ocr_reader.dart';
 import '../settings/bot_token_store.dart';
 import 'history_repository.dart';
 
-const _maxFiles = 25;
+const _maxFiles = 50;
 
 String _size(int bytes) {
   if (bytes >= 1024 * 1024) {
@@ -64,23 +67,51 @@ class _ComposePageState extends State<ComposePage> {
         allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
       );
       if (picked.isEmpty) return; // canceló
-      var skipped = false;
+      final incoming = <Attachment>[];
       for (final f in picked) {
-        if (_files.length >= _maxFiles) {
-          skipped = true;
-          break;
-        }
-        final bytes = await f.readAsBytes();
-        _files.add(Attachment(name: f.name, bytes: bytes));
-        _notes.add('');
+        incoming.add(Attachment(name: f.name, bytes: await f.readAsBytes()));
       }
-      if (!mounted) return;
-      setState(() {});
-      if (skipped) _toast('Máximo $_maxFiles archivos.');
-      await _propose();
+      await _addFiles(incoming);
     } catch (_) {
       _toast('No se pudo leer el archivo.');
     }
+  }
+
+  /// Con el envío automático activo y el mensaje vacío, los carteles se envían
+  /// solos; lo dudoso o fallido queda en Pendientes. Si no, flujo manual.
+  Future<void> _addFiles(List<Attachment> incoming) async {
+    final cfg = await AutoSettings.load();
+    if (!mounted) return;
+    if (cfg.enabled && _text.text.trim().isEmpty && _files.isEmpty) {
+      final batch = incoming.take(_maxFiles).toList();
+      _toast(
+        'Enviando ${batch.length} carteles en automático. Puedes salir de esta pantalla.',
+      );
+      setState(() {
+        _reading = true;
+        _report = null;
+      });
+      final msg = await submitPosters(batch, widget.author);
+      if (!mounted) return;
+      setState(() {
+        _reading = false;
+        _report = msg;
+      });
+      return;
+    }
+    var skipped = false;
+    for (final f in incoming) {
+      if (_files.length >= _maxFiles) {
+        skipped = true;
+        break;
+      }
+      _files.add(f);
+      _notes.add('');
+    }
+    if (!mounted) return;
+    setState(() {});
+    if (skipped) _toast('Máximo $_maxFiles archivos.');
+    await _propose();
   }
 
   String _describe(Proposal p, List<Group> withChannel) {
@@ -459,7 +490,26 @@ class _ComposePageState extends State<ComposePage> {
     final len = _text.text.trim().length;
     return Scaffold(
       appBar: AppBar(title: const Text('Redactar')),
-      body: StreamBuilder<List<Group>>(
+      body: DropTarget(
+        onDragDone: (detail) async {
+          final incoming = <Attachment>[];
+          for (final f in detail.files) {
+            final n = f.name.toLowerCase();
+            final okExt =
+                n.endsWith('.jpg') ||
+                n.endsWith('.jpeg') ||
+                n.endsWith('.png') ||
+                n.endsWith('.pdf');
+            if (!okExt) continue;
+            incoming.add(Attachment(name: f.name, bytes: await f.readAsBytes()));
+          }
+          if (incoming.isEmpty) {
+            _toast('Solo se admiten JPG, PNG o PDF.');
+            return;
+          }
+          await _addFiles(incoming);
+        },
+        child: StreamBuilder<List<Group>>(
         stream: _repo.watchAll(),
         builder: (context, snap) {
           if (snap.hasError) {
@@ -617,6 +667,7 @@ class _ComposePageState extends State<ComposePage> {
             ],
           );
         },
+      ),
       ),
     );
   }

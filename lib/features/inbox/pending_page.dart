@@ -1,4 +1,5 @@
 // lib/features/inbox/pending_page.dart
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -16,6 +17,7 @@ import 'pending_repository.dart';
 import 'telegram_forwarder.dart';
 import 'telegram_inbox.dart';
 import 'add_posters.dart';
+import 'auto_sender.dart';
 
 String _left(DateTime created) {
   final d = created
@@ -24,6 +26,9 @@ String _left(DateTime created) {
       .inDays;
   return d <= 0 ? 'Caduca hoy' : 'Caduca en $d d';
 }
+
+String _hm(DateTime d) =>
+    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
 /// Minúsculas y sin tildes, para buscar en el desplegable.
 String _fold(String s) {
@@ -65,7 +70,16 @@ class _PendingPageState extends State<PendingPage> {
   void initState() {
     super.initState();
     _load();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _refreshAuto());
   }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Timer? _timer;
 
   void _toast(String t) {
     if (!mounted) return;
@@ -491,6 +505,58 @@ class _PendingPageState extends State<PendingPage> {
     _toast('Borrados $done');
   }
 
+  Future<void> _reloadEntries() async {
+    try {
+      final fresh = await _repo.loadAll();
+      if (!mounted) return;
+      setState(() => _entries = fresh);
+    } catch (_) {}
+  }
+
+  Future<void> _refreshAuto() async {
+    if (!mounted || _loading || _busy) return;
+    if (!AutoSender.watching && !_entries.any((e) => e.autoBusy)) return;
+    await _reloadEntries();
+  }
+
+  Future<void> _cancelAuto(PendingEntry e) async {
+    try {
+      await _repo.setAuto(e.id, {'autoState': 'cancelled', 'autoNote': ''});
+    } catch (err) {
+      _toast('Error: $err');
+    }
+    await _reloadEntries();
+  }
+
+  Widget _autoInfo(PendingEntry e) {
+    String t;
+    if (e.autoState == 'scheduled') {
+      final at = e.autoAt;
+      t =
+          'Programado${at == null ? "" : " para las ${_hm(at)}"}: ${e.autoNote}.';
+    } else if (e.autoState == 'sending') {
+      t = '${e.autoNote} (${e.autoProgress} hechos)';
+    } else if (e.autoState == 'cancelled') {
+      t = 'Envío automático cancelado. Elige los grupos a mano.';
+    } else {
+      t = e.autoNote;
+    }
+    if (t.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Expanded(child: Text(t, style: const TextStyle(fontSize: 12))),
+          if (e.autoState == 'scheduled')
+            TextButton(
+              onPressed: _busy ? null : () => _cancelAuto(e),
+              child: const Text('Cancelar envío'),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _blockedCard(InboxItem i) {
     return Card(
       child: ListTile(
@@ -539,6 +605,7 @@ class _PendingPageState extends State<PendingPage> {
               ],
             ),
             if (i.text.isNotEmpty) Text(i.text),
+            if (e.autoState.isNotEmpty) _autoInfo(e),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               title: const Text('Ver lectura', style: TextStyle(fontSize: 12)),
@@ -630,7 +697,7 @@ class _PendingPageState extends State<PendingPage> {
             Row(
               children: [
                 ElevatedButton(
-                  onPressed: _busy || sel.isEmpty ? null : () => _send(e),
+                  onPressed: _busy || sel.isEmpty || e.autoBusy ? null : () => _send(e),
                   child: Text('Enviar (${sel.length})'),
                 ),
                 const SizedBox(width: 8),
@@ -697,6 +764,16 @@ class _PendingPageState extends State<PendingPage> {
                     ),
                   ),
                 const SizedBox(height: 8),
+                if (AutoSender.lastError.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Envío automático: ${AutoSender.lastError}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
                 for (final i in _blocked) _blockedCard(i),
                 if (_cleaning)
                   Wrap(

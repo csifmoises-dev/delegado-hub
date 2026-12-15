@@ -233,3 +233,8 @@ Falta:
 - readImageBytes usa Platform.pathSeparator (antes dejaba archivos sueltos en la cache de Android).
 - lib/main_ocr_lab.dart: APK de laboratorio (flutter build apk -t lib/main_ocr_lab.dart). No forma parte de la app.
 - Pendiente: token del bot en el APK (se pierde), probar Varios en el APK, leer PDF, integrar OCR web en la app.
+
+15/12: envío automático en código, pendiente de reglas de Firestore. Cola con estados en pending (autoState: programado, enviando, duda, error, cancelado), auto_sender.dart y auto_settings.dart, interruptor en Ajustes (documento settings/app).
+Redactar: límite de 50 y arrastrar y soltar con desktop_drop. Con el mensaje vacío envía en automático. Lo dudoso o fallido queda en Pendientes, con nota.
+Avisos generales (más de 12 canales): espera configurable (0, 1, 5, 10 o 30 min) con "Cancelar envío". Ritmo de 1,5 s por canal. Funciona con la app abierta y se retoma al reabrir.
+Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace la app (pending sin update). No desplegar sin comparar con las de la consola.

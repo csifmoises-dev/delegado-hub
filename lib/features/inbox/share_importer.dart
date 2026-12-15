@@ -1,7 +1,11 @@
 // lib/features/inbox/share_importer.dart
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import '../settings/bot_token_store.dart';
+import 'auto_sender.dart';
+import 'auto_settings.dart';
 import 'ocr_reader.dart';
 import 'pending_repository.dart';
 import 'share_receiver.dart';
@@ -100,6 +104,7 @@ Future<_Uploaded> _upload(Dio dio, String token, SharedItem it) async {
 Future<String> importShared(List<SharedItem> items, String author) async {
   final token = (await BotTokenStore().read()).trim();
   if (token.isEmpty) return 'Falta el token del bot en Ajustes.';
+  final cfg = await AutoSettings.load();
   final repo = PendingRepository();
   var count = await repo.count();
   final dio = Dio();
@@ -126,6 +131,7 @@ Future<String> importShared(List<SharedItem> items, String author) async {
         author: author,
         ocrText: u.ocr,
         fileId: u.fileId,
+        autoEligible: cfg.enabled,
       );
       count++;
       saved++;
@@ -145,5 +151,11 @@ Future<String> importShared(List<SharedItem> items, String author) async {
     );
   }
   if (errors.isNotEmpty) parts.add('Errores: ${errors.join("; ")}');
+  if (cfg.enabled && saved > 0) {
+    unawaited(AutoSender.runDue(author, force: true));
+    parts.add(
+      'Envío automático en marcha: lo seguro se envía solo y lo dudoso queda en Pendientes.',
+    );
+  }
   return parts.isEmpty ? 'No había nada que añadir.' : parts.join(' ');
 }

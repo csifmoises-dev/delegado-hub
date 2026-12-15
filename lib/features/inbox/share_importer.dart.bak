@@ -26,6 +26,7 @@ typedef _Uploaded = ({
   int msg,
   String text,
   String label,
+  String fileId,
   String ocr,
 });
 
@@ -70,12 +71,21 @@ Future<_Uploaded> _upload(Dio dio, String token, SharedItem it) async {
       );
     }
     final res = r.data['result'] as Map;
+    var fid = '';
+    final ph = res['photo'];
+    final dc = res['document'];
+    if (ph is List && ph.isNotEmpty) {
+      fid = ((ph.last as Map)['file_id'] as String?) ?? '';
+    } else if (dc is Map) {
+      fid = (dc['file_id'] as String?) ?? '';
+    }
     return (
       chat: ((res['chat'] as Map)['id'] as num).toInt(),
       msg: (res['message_id'] as num).toInt(),
       text: text,
       label: label,
       ocr: ocr,
+      fileId: fid,
     );
   } on DioException catch (e) {
     final body = e.response?.data;
@@ -115,6 +125,7 @@ Future<String> importShared(List<SharedItem> items, String author) async {
         fileLabel: u.label,
         author: author,
         ocrText: u.ocr,
+        fileId: u.fileId,
       );
       count++;
       saved++;

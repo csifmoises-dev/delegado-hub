@@ -369,6 +369,19 @@ class _PendingPageState extends State<PendingPage> {
         text: label,
         author: widget.author,
         results: _collapse(results),
+        sentTo: [for (final x in results.entries) if (x.value) x.key],
+        failedTo: [for (final x in results.entries) if (!x.value) x.key],
+        files: e.item.fileId.isEmpty
+            ? const []
+            : [
+                HistoryFile(
+                  id: e.item.fileId,
+                  thumb: e.item.fileLabel.toLowerCase().endsWith('.pdf')
+                      ? ''
+                      : e.item.fileId,
+                  label: e.item.fileLabel,
+                ),
+              ],
       );
       final failed = results.entries
           .where((x) => !x.value)
