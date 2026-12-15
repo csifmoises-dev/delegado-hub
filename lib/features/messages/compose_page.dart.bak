@@ -88,7 +88,7 @@ class _ComposePageState extends State<ComposePage> {
       if (withChannel.length > 12) {
         return 'Propuesta${p.note.isEmpty ? "" : " (${p.note})"}: ${withChannel.length} grupos.';
       }
-      return 'Propuesta: ${withChannel.map((g) => g.name).join(", ")}';
+      return 'Propuesta: ${withChannel.map((g) => g.name).join(", ")}${p.note.isEmpty ? "" : ". ${p.note}"}';
     }
     return p.note.isEmpty
         ? 'Sin propuesta: elige los grupos a mano.'

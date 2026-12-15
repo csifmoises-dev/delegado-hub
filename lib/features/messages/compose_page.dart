@@ -13,7 +13,7 @@ import '../inbox/ocr_reader.dart';
 import '../settings/bot_token_store.dart';
 import 'history_repository.dart';
 
-const _maxFiles = 10;
+const _maxFiles = 25;
 
 String _size(int bytes) {
   if (bytes >= 1024 * 1024) {
@@ -42,6 +42,9 @@ class _ComposePageState extends State<ComposePage> {
   List<Group> _groups = [];
   String _proposalNote = '';
   bool _reading = false;
+
+  /// Grupos propuestos para cada cartel (mismo orden que _files).
+  final List<Set<String>> _routes = [];
 
   @override
   void dispose() {
@@ -108,6 +111,10 @@ class _ComposePageState extends State<ComposePage> {
       _proposalNote = '';
     });
     final picked = <String>{};
+    final routes = List<Set<String>>.generate(
+      _files.length,
+      (_) => <String>{},
+    );
     final notes = List<String>.filled(_files.length, '');
     var anyImage = false;
     var textNote = '';
@@ -124,6 +131,7 @@ class _ComposePageState extends State<ComposePage> {
       notes[i] = _describe(p, wc);
       if (p.safe && wc.isNotEmpty) {
         picked.addAll(wc.map((g) => g.id));
+        routes[i] = {for (final g in wc) g.id};
       } else if (ocr.trim().isEmpty) {
         notes[i] +=
             ' [OCR vacio${lastOcrError.isEmpty ? "" : "; error: $lastOcrError"}]';
@@ -149,6 +157,9 @@ class _ComposePageState extends State<ComposePage> {
       _notes
         ..clear()
         ..addAll(notes);
+      _routes
+        ..clear()
+        ..addAll(routes);
       if (picked.isNotEmpty) {
         _selected
           ..clear()
@@ -182,6 +193,131 @@ class _ComposePageState extends State<ComposePage> {
   }
 
   Future<void> _send(List<Group> groups) async {
+    final union = <String>{for (final r in _routes) ...r};
+    final routed =
+        union.isNotEmpty &&
+        union.length == _selected.length &&
+        union.containsAll(_selected);
+    if (routed) return _sendRouted(groups);
+    return _sendAll(groups);
+  }
+
+  /// Cada cartel va solo a los grupos propuestos para él.
+  Future<void> _sendRouted(List<Group> groups) async {
+    final byId = {for (final g in groups) g.id: g};
+    final plan = <String, List<int>>{};
+    final skipped = <String>[];
+    for (var i = 0; i < _files.length; i++) {
+      final r = i < _routes.length ? _routes[i] : <String>{};
+      if (r.isEmpty) {
+        skipped.add(_files[i].name);
+        continue;
+      }
+      for (final id in r) {
+        if (byId.containsKey(id)) plan.putIfAbsent(id, () => <int>[]).add(i);
+      }
+    }
+    if (plan.isEmpty) {
+      _toast('Ningún cartel tiene grupos propuestos.');
+      return;
+    }
+    final total = plan.values.fold<int>(0, (a, b) => a + b.length);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Enviar cada cartel a sus grupos?'),
+        content: Text(
+          '${_files.length - skipped.length} carteles, ${plan.length} grupos, '
+          '$total envíos.'
+          '${skipped.isEmpty ? "" : "\nNo se envían (sin propuesta segura): ${skipped.join(", ")}"}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() {
+      _sending = true;
+      _report = 'Enviando...';
+    });
+    String token = '';
+    try {
+      token = await BotTokenStore().read();
+    } catch (_) {}
+    final sender = TelegramSender(token);
+    final perFile = <int, Map<String, bool>>{};
+    final info = <int, SentFile>{};
+    final errors = <String>[];
+    var done = 0;
+    for (final entry in plan.entries) {
+      final g = byId[entry.key]!;
+      final idxs = entry.value;
+      final r = await sender.send(
+        OutgoingMessage(
+          text: _text.text,
+          attachments: [for (final i in idxs) _files[i]],
+        ),
+        g.telegramChatId,
+      );
+      for (final i in idxs) {
+        perFile.putIfAbsent(i, () => <String, bool>{})[g.name] = r.ok;
+      }
+      if (r.ok && r.files.length == idxs.length) {
+        for (var k = 0; k < idxs.length; k++) {
+          info.putIfAbsent(idxs[k], () => r.files[k]);
+        }
+      }
+      if (!r.ok) errors.add('${g.name}: ${r.error}');
+      done++;
+      if (mounted && done % 5 == 0) {
+        setState(() => _report = 'Enviando $done de ${plan.length} grupos...');
+      }
+    }
+    var histFail = false;
+    for (final e in perFile.entries) {
+      final f = _files[e.key];
+      final s = info[e.key];
+      try {
+        await HistoryRepository().add(
+          text: '[Adjuntos: ${f.name}] ${_text.text.trim()}',
+          author: widget.author,
+          results: _collapse(e.value),
+          sentTo: [for (final x in e.value.entries) if (x.value) x.key],
+          failedTo: [for (final x in e.value.entries) if (!x.value) x.key],
+          files: [
+            if (s != null)
+              HistoryFile(id: s.id, thumb: s.thumb, label: s.label),
+          ],
+        );
+      } catch (_) {
+        histFail = true;
+      }
+    }
+    if (!mounted) return;
+    final okCount = perFile.values.fold<int>(
+      0,
+      (a, m) => a + m.values.where((v) => v).length,
+    );
+    setState(() {
+      _sending = false;
+      _report =
+          'Enviados $okCount de $total envíos '
+          '(${perFile.length} carteles, ${plan.length} grupos).'
+          '${errors.isEmpty ? "" : "\nFallaron ${errors.length} grupos:\n${errors.take(10).join("\n")}"}'
+          '${skipped.isEmpty ? "" : "\nSin enviar: ${skipped.join(", ")}"}'
+          '${histFail ? "\n(No se pudo guardar algún cartel en el historial)" : ""}';
+    });
+  }
+
+  Future<void> _sendAll(List<Group> groups) async {
     final targets = groups.where((g) => _selected.contains(g.id)).toList();
     if (targets.length > 12) {
       final ok = await showDialog<bool>(
@@ -214,12 +350,14 @@ class _ComposePageState extends State<ComposePage> {
     final sender = TelegramSender(token);
     final lines = <String>[];
     final results = <String, bool>{};
+    final sentFiles = <SentFile>[];
     for (final g in targets) {
       final r = await sender.send(
         OutgoingMessage(text: _text.text, attachments: List.of(_files)),
         g.telegramChatId,
       );
       results[g.name] = r.ok;
+      if (r.files.isNotEmpty && sentFiles.isEmpty) sentFiles.addAll(r.files);
       lines.add('${r.ok ? "✔" : "✘"} ${g.name}${r.ok ? "" : ": ${r.error}"}');
     }
     try {
@@ -230,6 +368,12 @@ class _ComposePageState extends State<ComposePage> {
         text: '$label${_text.text.trim()}',
         author: widget.author,
         results: _collapse(results),
+        sentTo: [for (final x in results.entries) if (x.value) x.key],
+        failedTo: [for (final x in results.entries) if (!x.value) x.key],
+        files: [
+          for (final f in sentFiles)
+            HistoryFile(id: f.id, thumb: f.thumb, label: f.label),
+        ],
       );
     } catch (_) {
       lines.add('(No se pudo guardar en el historial)');
@@ -289,8 +433,21 @@ class _ComposePageState extends State<ComposePage> {
           tooltip: 'Quitar adjunto',
           icon: const Icon(Icons.close),
           onPressed: () => setState(() {
+            final u0 = <String>{for (final r in _routes) ...r};
+            final wasRouted =
+                u0.isNotEmpty &&
+                u0.length == _selected.length &&
+                u0.containsAll(_selected);
             _files.removeAt(i);
             _notes.removeAt(i);
+            if (i < _routes.length) {
+              _routes.removeAt(i);
+              if (wasRouted) {
+                _selected
+                  ..clear()
+                  ..addAll({for (final r in _routes) ...r});
+              }
+            }
           }),
         ),
       ),
