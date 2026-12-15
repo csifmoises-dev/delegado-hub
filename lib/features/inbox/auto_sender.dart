@@ -8,6 +8,7 @@ import '../messages/history_repository.dart';
 import '../settings/bot_token_store.dart';
 import 'auto_settings.dart';
 import 'group_proposer.dart';
+import 'keep_alive.dart';
 import 'pending_repository.dart';
 import 'telegram_forwarder.dart';
 
@@ -36,6 +37,7 @@ class AutoSender {
     } catch (e) {
       lastError = '$e';
     } finally {
+      await KeepAlive.sync(_watch);
       _running = false;
     }
   }

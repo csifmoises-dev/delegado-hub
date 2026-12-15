@@ -238,3 +238,4 @@ Falta:
 Redactar: límite de 50 y arrastrar y soltar con desktop_drop. Con el mensaje vacío envía en automático. Lo dudoso o fallido queda en Pendientes, con nota.
 Avisos generales (más de 12 canales): espera configurable (0, 1, 5, 10 o 30 min) con "Cancelar envío". Ritmo de 1,5 s por canal. Funciona con la app abierta y se retoma al reabrir.
 Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace la app (pending sin update). No desplegar sin comparar con las de la consola.
+15/12: decidido que el envío automático en el APK en segundo plano se haga con servicio en primer plano (flutter_foreground_task), sin coste. Solo activo mientras haya envíos programados o en curso. Pendiente: volcado de la configuración de Android, bloque y prueba en el móvil, con la batería en "Sin restricciones".
