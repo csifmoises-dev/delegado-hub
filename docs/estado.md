@@ -239,3 +239,19 @@ Redactar: límite de 50 y arrastrar y soltar con desktop_drop. Con el mensaje va
 Avisos generales (más de 12 canales): espera configurable (0, 1, 5, 10 o 30 min) con "Cancelar envío". Ritmo de 1,5 s por canal. Funciona con la app abierta y se retoma al reabrir.
 Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace la app (pending sin update). No desplegar sin comparar con las de la consola.
 15/12: decidido que el envío automático en el APK en segundo plano se haga con servicio en primer plano (flutter_foreground_task), sin coste. Solo activo mientras haya envíos programados o en curso. Pendiente: volcado de la configuración de Android, bloque y prueba en el móvil, con la batería en "Sin restricciones".
+## Actualizacion 15/12/2026 (columna Servicio en PDF)
+- Todos los listados PDF llevan ahora la columna Servicio: census_pdf.dart (Censo, entre Centro y Estado) y groups_pdf.dart (PDF de Grupos y de Sin grupo, tras Centro). Pendiente de probar en Windows.
+## Actualizacion 15/12/2026 (nombres cortos en el lector)
+- group_proposer.dart: tabla _extra con nombres cortos para ~60 grupos (copia en .bak3), variantes automaticas (FEA sin "FEA"; Tecnico/a Especialista X como "Tecnico/a X" y "Tecnico/a Superior X") y funcion _phrasesFor. Test nuevo test\group_aliases_test.dart. Pendiente: probar con JPG reales; despues leer PDF (pdfrx + OCR). Sigue pendiente subir _maxOcr (1500).
+
+## Actualizacion 16/12/2026 (Administrativo y texto legal)
+- group_proposer.dart (_prep): se borra "caracter/naturaleza/indole + administrativo/a" antes de reconocer categorias, para que "con caracter administrativo" no active Administrativo/a. Test nuevo: test\group_admin_test.dart (24 tests en verde, analyze limpio). Copia en group_proposer.dart.bak4.
+- Pendiente de probar con un cartel real (campo Leido de "Ver lectura").
+- Aparcado: selector de Pendientes por secciones (A1, A2...), el bloque no se llegó a aplicar. Sin compilar todavía.
+## Actualizacion 16/12/2026 (traslados, fase 1)
+- Censo AGS Sur: icono sincronizar (arriba a la derecha) abre traslados_page.dart. Adjunta Excel de traslados (varios), cruza por nombre parecido y 4 digitos centrales del DNI con AGS Sur y Provincial y muestra informe por casos. Solo simulacion, no escribe. Archivos: traslados_matcher.dart, traslados_destinos.dart, traslados_page.dart, test\traslados_matcher_test.dart.
+- Pendiente: validar informe con el Excel real, completar codigos AGS Sur, fase 2 (aplicar via Apps Script con simulacion y copia; necesita Scripts.txt).
+- Traslados: quitado el bloque DIAGNOSTICO y el aviso de afiliados sin DNI de traslados_page.dart (copia .bak2).
+4## Actualización 16/12/2026 (traslados)
+- traslados_matcher.dart: dniWindow admite documentos enmascarados ***3336** (posición 3) y ****9533* (posición 4, pasaportes y similares). El índice busca en ambas posiciones. trasladosSkipped cuenta las filas que no se pueden leer y traslados_page.dart lo muestra como "Sin leer". analyze y test en verde. Sin compilación completa todavía.
+- Pendiente: probar la pantalla con un listado real de traslados y revisar los resultados (Coinciden, Sin leer, ambiguos) antes de aplicar ningún cambio al censo.

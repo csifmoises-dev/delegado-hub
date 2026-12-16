@@ -13,6 +13,7 @@ import 'census_sort.dart';
 import 'census_sort_menu.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
+import 'traslados_page.dart';
 
 class CensusPage extends ConsumerStatefulWidget {
   const CensusPage({super.key, required this.source});
@@ -89,6 +90,14 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
           tabs: const [Tab(text: 'Activos'), Tab(text: 'No activos')],
         ),
         actions: [
+          if (_isAgsSur)
+            IconButton(
+              tooltip: 'Sincronizar traslados',
+              icon: const Icon(Icons.sync_alt),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const TrasladosPage()),
+              ),
+            ),
           IconButton(
             tooltip: filtering
                 ? 'Listado PDF (${results.length} resultados)'

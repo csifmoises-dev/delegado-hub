@@ -1,0 +1,253 @@
+// lib/features/census/traslados_matcher.dart
+import 'dart:typed_data';
+
+import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
+
+import 'census_person.dart';
+import 'census_search.dart';
+import 'traslados_destinos.dart';
+
+/// Filas del listado que no se pudieron leer (se acumula entre archivos).
+int trasladosSkipped = 0;
+
+class TrasladoRow {
+  const TrasladoRow({
+    required this.sheet,
+    required this.dni4,
+    required this.name,
+    required this.code,
+    required this.destName,
+    this.off = 3,
+  });
+
+  final String sheet;
+  final String dni4;
+  final String name;
+  final String code;
+  final String destName;
+
+  /// Posicion (0-8) donde empiezan los 4 digitos visibles del documento.
+  final int off;
+}
+
+enum TrasladoKind {
+  agsASevilla,
+  agsAProvincia,
+  provAAgs,
+  provASevilla,
+  provAProvincia,
+  desempleadoAgs,
+  yaEnAgs,
+}
+
+String kindLabel(TrasladoKind k) => switch (k) {
+  TrasladoKind.agsASevilla => 'AGS Sur → otro centro de Sevilla',
+  TrasladoKind.agsAProvincia => 'AGS Sur → otra provincia',
+  TrasladoKind.provAAgs => 'Provincial → AGS Sur (alta)',
+  TrasladoKind.provASevilla => 'Provincial → otro centro de Sevilla',
+  TrasladoKind.provAProvincia => 'Provincial → otra provincia (sale del censo)',
+  TrasladoKind.desempleadoAgs => 'Desempleado/a con plaza en AGS Sur (revisar)',
+  TrasladoKind.yaEnAgs => 'Ya en AGS Sur (sin cambio)',
+};
+
+class TrasladoHit {
+  const TrasladoHit({
+    required this.row,
+    required this.person,
+    required this.kind,
+    required this.partial,
+  });
+
+  final TrasladoRow row;
+  final CensusPerson person;
+  final TrasladoKind kind;
+  final bool partial;
+}
+
+class TrasladoReport {
+  const TrasladoReport({
+    required this.hits,
+    required this.notFound,
+    required this.ambiguous,
+    required this.agsSinDni,
+  });
+
+  final List<TrasladoHit> hits;
+  final int notFound;
+  final int ambiguous;
+  final int agsSinDni;
+}
+
+const _stop = {'de', 'del', 'la', 'las', 'los', 'y', 'e'};
+
+Set<String> nameTokens(String s) =>
+    foldText(s)
+        .split(RegExp(r'[^a-z]+'))
+        .where((t) => t.isNotEmpty && !_stop.contains(t))
+        .toSet();
+
+/// 0 = no coincide, 1 = parecido, 2 = igual.
+int nameMatch(String a, String b) {
+  final x = nameTokens(a);
+  final y = nameTokens(b);
+  if (x.isEmpty || y.isEmpty) return 0;
+  if (x.length == y.length && x.containsAll(y)) return 2;
+  final inter = x.intersection(y).length;
+  final small = x.length < y.length ? x.length : y.length;
+  if (small >= 2 && inter == small) return 1;
+  if (inter / x.union(y).length >= 0.7) return 1;
+  return 0;
+}
+
+String _norm(String s) => s.toUpperCase().replaceAll(RegExp(r'[\s\-.]'), '');
+
+/// 4 digitos centrales (posiciones 4 a 7) de un documento de 9 caracteres.
+String? dniMiddle(String dni) {
+  final d = _norm(dni);
+  if (d.length != 9) return null;
+  final m = d.substring(3, 7);
+  return RegExp(r'^\d{4}$').hasMatch(m) ? m : null;
+}
+
+/// Ventana visible de un documento enmascarado: ***3336** (pos. 3) o
+/// ****9533* (pos. 4, pasaportes y similares).
+({int off, String d4})? dniWindow(String dni) {
+  final d = _norm(dni);
+  if (d.length != 9) return null;
+  final m = RegExp(r'^\*+(\d{4})\*+$').firstMatch(d);
+  if (m != null)
+    return (off: m.group(0)!.indexOf(m.group(1)!), d4: m.group(1)!);
+  final c = dniMiddle(d);
+  return c == null ? null : (off: 3, d4: c);
+}
+
+List<TrasladoRow> readTraslados(Uint8List bytes) {
+  final dec = SpreadsheetDecoder.decodeBytes(bytes);
+  final out = <TrasladoRow>[];
+  final re = RegExp(r'^\s*(\d{4})\s+(.*)$');
+  for (final e in dec.tables.entries) {
+    final rows = e.value.rows;
+    if (rows.isEmpty) continue;
+    final head = [for (final c in rows.first) '${c ?? ''}'.toUpperCase()];
+    final iDni = head.indexWhere((h) => h.contains('DNI'));
+    final iName = head.indexWhere((h) => h.contains('APELLIDOS'));
+    final iDest = head.indexWhere((h) => h.contains('DESTINO'));
+    if (iDni < 0 || iName < 0 || iDest < 0) continue;
+    for (final r in rows.skip(1)) {
+      String at(int i) => i < r.length ? '${r[i] ?? ''}'.trim() : '';
+      if (at(iDni).isEmpty && at(iName).isEmpty) continue;
+      final w = dniWindow(at(iDni));
+      final name = at(iName);
+      final m = re.firstMatch(at(iDest));
+      if (w == null || name.isEmpty || m == null) {
+        trasladosSkipped++;
+        continue;
+      }
+      out.add(
+        TrasladoRow(
+          sheet: e.key,
+          dni4: w.d4,
+          off: w.off,
+          name: name,
+          code: m.group(1)!,
+          destName: m.group(2)!.trim(),
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+Map<String, List<CensusPerson>> _index(List<CensusPerson> people) {
+  final idx = <String, List<CensusPerson>>{};
+  for (final p in people) {
+    final d = _norm(p.dni);
+    if (d.length != 9) continue;
+    for (final off in const [3, 4]) {
+      final s = d.substring(off, off + 4);
+      if (RegExp(r'^\d{4}$').hasMatch(s)) {
+        idx.putIfAbsent('$off:$s', () => []).add(p);
+      }
+    }
+  }
+  return idx;
+}
+
+class _M {
+  const _M(this.person, this.score, {this.ambiguous = false});
+  final CensusPerson? person;
+  final int score;
+  final bool ambiguous;
+}
+
+_M _find(Map<String, List<CensusPerson>> idx, TrasladoRow r) {
+  CensusPerson? best;
+  var bestScore = 0;
+  var amb = false;
+  for (final p in idx['${r.off}:${r.dni4}'] ?? const <CensusPerson>[]) {
+    final s = nameMatch(p.name, r.name);
+    if (s == 0) continue;
+    if (s > bestScore) {
+      best = p;
+      bestScore = s;
+      amb = false;
+    } else if (s == bestScore) {
+      amb = true;
+    }
+  }
+  return _M(best, bestScore, ambiguous: amb);
+}
+
+TrasladoReport analyzeTraslados(
+  List<TrasladoRow> rows,
+  List<CensusPerson> ags,
+  List<CensusPerson> gen,
+) {
+  final iA = _index(ags);
+  final iG = _index(gen);
+  final hits = <TrasladoHit>[];
+  var notFound = 0;
+  var ambiguous = 0;
+  for (final r in rows) {
+    final a = _find(iA, r);
+    final g = _find(iG, r);
+    if (a.ambiguous || g.ambiguous) {
+      ambiguous++;
+      continue;
+    }
+    final inAgs = a.person != null;
+    final person = a.person ?? g.person;
+    if (person == null) {
+      notFound++;
+      continue;
+    }
+    final score = inAgs ? a.score : g.score;
+    final destAgs = trasladosCentrosAgsSur.containsKey(r.code);
+    final sevilla = codigoEsSevilla(r.code);
+    final center = person.get(CensusKeys.center).trim().toUpperCase();
+    final TrasladoKind kind;
+    if (inAgs) {
+      if (destAgs) {
+        kind = center == 'DESEMPLEADOS'
+            ? TrasladoKind.desempleadoAgs
+            : TrasladoKind.yaEnAgs;
+      } else {
+        kind = sevilla ? TrasladoKind.agsASevilla : TrasladoKind.agsAProvincia;
+      }
+    } else if (destAgs) {
+      kind = TrasladoKind.provAAgs;
+    } else {
+      kind = sevilla ? TrasladoKind.provASevilla : TrasladoKind.provAProvincia;
+    }
+    hits.add(
+      TrasladoHit(row: r, person: person, kind: kind, partial: score < 2),
+    );
+  }
+  final sinDni = ags.where((p) => dniMiddle(p.dni) == null).length;
+  return TrasladoReport(
+    hits: hits,
+    notFound: notFound,
+    ambiguous: ambiguous,
+    agsSinDni: sinDni,
+  );
+}

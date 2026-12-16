@@ -1,9 +1,9 @@
-﻿// lib/features/census/census_pdf.dart
+// lib/features/census/census_pdf.dart
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 
 import 'census_person.dart';
+import 'pdf_output.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
@@ -11,10 +11,12 @@ Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
   final now = DateTime.now();
   final stamp =
       '${_two(now.day)}/${_two(now.month)}/${now.year} ${_two(now.hour)}:${_two(now.minute)}';
-  final doc = pw.Document();
+  final theme = await loadPdfTheme();
+  final doc = pw.Document(theme: theme);
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4.landscape,
+      maxPages: 2000,
       margin: const pw.EdgeInsets.all(24),
       header: (_) => pw.Padding(
         padding: const pw.EdgeInsets.only(bottom: 8),
@@ -34,20 +36,20 @@ Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
         pw.TableHelper.fromTextArray(
           headers: const [
             'Nombre',
-            'DNI',
             'Teléfono',
             'Categoría',
             'Centro',
+            'Servicio',
             'Estado',
           ],
           data: [
             for (final p in people)
               [
                 p.name,
-                p.dni,
                 p.phone,
                 p.get(CensusKeys.category),
                 p.get(CensusKeys.center),
+                p.get(CensusKeys.service),
                 p.isActive ? 'ACTIVO' : 'BAJA',
               ],
           ],
@@ -60,9 +62,9 @@ Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
           cellPadding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2),
           columnWidths: {
             0: const pw.FlexColumnWidth(3),
-            1: const pw.FlexColumnWidth(1.3),
-            2: const pw.FlexColumnWidth(1.3),
-            3: const pw.FlexColumnWidth(2),
+            1: const pw.FlexColumnWidth(1.4),
+            2: const pw.FlexColumnWidth(2.5),
+            3: const pw.FlexColumnWidth(3),
             4: const pw.FlexColumnWidth(2.5),
             5: const pw.FlexColumnWidth(1),
           },
@@ -71,8 +73,5 @@ Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
     ),
   );
   final bytes = await doc.save();
-  await Printing.layoutPdf(
-    name: 'listado_censo.pdf',
-    onLayout: (_) async => bytes,
-  );
+  await savePdf(bytes, pdfFileName(title));
 }

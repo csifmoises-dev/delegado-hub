@@ -11,6 +11,7 @@ import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
+import 'traslados_page.dart';
 
 const _minChars = 3;
 const _maxPerPart = 25;
@@ -77,10 +78,8 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
           found.length > _maxPerPart
               ? '$title · ${found.length} (se muestran $_maxPerPart)'
               : '$title · ${found.length}',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: cs.primary,
-          ),
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.w800, color: cs.primary),
         ),
       ),
       for (final p in found.take(_maxPerPart))
@@ -103,9 +102,8 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
         context,
         'Desafiliados',
         desaf,
-        (_) => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+        (_) => Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
       ),
     ];
     final errors = [
@@ -147,9 +145,8 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
             title: s.title,
             subtitle: s.subtitle,
             icon: s.icon,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => CensusPage(source: s)),
-            ),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => CensusPage(source: s))),
           ),
           const SizedBox(height: 16),
         ],
@@ -157,9 +154,8 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
           title: 'DESAFILIADOS',
           subtitle: 'Personas que se han desafiliado (solo lectura)',
           icon: Icons.person_off,
-          onTap: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
         ),
       ],
     );
@@ -169,7 +165,51 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Censo')),
+      appBar: AppBar(
+        title: const Text('Censo'),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Sincronizar',
+            onSelected: (v) {
+              if (v == 'traslados') {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const TrasladosPage()),
+                );
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'traslados', child: Text('Traslados')),
+              PopupMenuItem(
+                value: 'opes',
+                enabled: false,
+                child: Text('OPEs (próximamente)'),
+              ),
+              PopupMenuItem(
+                value: 'acoplamientos',
+                enabled: false,
+                child: Text('Acoplamientos (próximamente)'),
+              ),
+              PopupMenuItem(
+                value: 'otros',
+                enabled: false,
+                child: Text('Otros movimientos (próximamente)'),
+              ),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.sync, size: 20),
+                  SizedBox(width: 4),
+                  Text('Sincronizar'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),
@@ -182,7 +222,8 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
                   controller: _ctrl,
                   onChanged: _onChanged,
                   decoration: InputDecoration(
-                    hintText: 'Buscar en las tres listas (nombre, DNI o teléfono)',
+                    hintText:
+                        'Buscar en las tres listas (nombre, DNI o teléfono)',
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                     suffixIcon: _query.isEmpty

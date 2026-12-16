@@ -1,7 +1,7 @@
 // lib/features/groups/groups_pdf.dart
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
+import '../census/pdf_output.dart';
 
 import '../census/census_person.dart';
 import 'group_members.dart';
@@ -16,7 +16,7 @@ String _stamp() {
 }
 
 pw.Widget _table(List<CensusPerson> people) => pw.TableHelper.fromTextArray(
-  headers: const ['Nombre', 'Teléfono', 'Categorías', 'Centro'],
+  headers: const ['Nombre', 'Teléfono', 'Categorías', 'Centro', 'Servicio'],
   data: [
     for (final p in people)
       [
@@ -24,6 +24,7 @@ pw.Widget _table(List<CensusPerson> people) => pw.TableHelper.fromTextArray(
         p.phone,
         p.allCategories.join('; '),
         p.get(CensusKeys.center),
+        p.get(CensusKeys.service),
       ],
   ],
   headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
@@ -35,15 +36,17 @@ pw.Widget _table(List<CensusPerson> people) => pw.TableHelper.fromTextArray(
     1: const pw.FlexColumnWidth(1.3),
     2: const pw.FlexColumnWidth(3),
     3: const pw.FlexColumnWidth(2.5),
+    4: const pw.FlexColumnWidth(2),
   },
 );
 
 Future<void> _show(String title, String file, List<pw.Widget> body) async {
   final stamp = _stamp();
-  final doc = pw.Document();
+  final theme = await loadPdfTheme();
+  final doc = pw.Document(theme: theme);
   doc.addPage(
     pw.MultiPage(
-      pageFormat: PdfPageFormat.a4.landscape,
+      pageFormat: PdfPageFormat.a4.landscape, maxPages: 2000,
       margin: const pw.EdgeInsets.all(24),
       header: (_) => pw.Padding(
         padding: const pw.EdgeInsets.only(bottom: 8),
@@ -63,7 +66,7 @@ Future<void> _show(String title, String file, List<pw.Widget> body) async {
     ),
   );
   final bytes = await doc.save();
-  await Printing.layoutPdf(name: file, onLayout: (_) async => bytes);
+  await savePdf(bytes, file);
 }
 
 Future<void> exportUngroupedPdf(List<CensusPerson> people) => _show(

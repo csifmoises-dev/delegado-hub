@@ -102,6 +102,114 @@ const _aliases = <String, List<String>>{
   ],
 };
 
+/// Nombres cortos y variantes (clave = nombre oficial del grupo).
+const _extra = <String, List<String>>{
+  'FEA Alergología': ['alergologo/a'],
+  'FEA Anestesiología y Reanimación': ['anestesia y reanimacion', 'anestesista'],
+  'FEA Angiología y Cirugía Vascular': ['angiologia', 'cirugia vascular'],
+  'FEA Aparato Digestivo': ['digestivo', 'digestologo/a'],
+  'FEA Cirugía Cardiovascular': ['cirugia cardiaca'],
+  'FEA Cirugía General y Aparato Digestivo': ['cirugia general'],
+  'FEA Cirugía Oral y Maxilofacial': ['cirugia maxilofacial', 'maxilofacial'],
+  'FEA Cirugía Ortopédica y Traumatología': ['traumatologia', 'cirugia ortopedica'],
+  'FEA Cirugía Plástica, Estética y Reparadora': ['cirugia plastica'],
+  'FEA Dermatología Médico Quirúrgica y Venerología': ['dermatologia', 'dermatologia y venerologia'],
+  'FEA Endocrinología y Nutrición': ['endocrinologia', 'endocrino'],
+  'FEA Farmacia Hospitalaria': ['farmaceutico/a hospitalario/a'],
+  'FEA Hematología y Hemoterapia': ['hematologia'],
+  'FEA Medicina Física y Rehabilitación': ['rehabilitacion', 'medicina fisica', 'rehabilitador/a'],
+  'FEA Microbiología y Parasitología': ['microbiologia'],
+  'FEA Neurofisiología Clínica': ['neurofisiologia'],
+  'FEA Obstetricia y Ginecología': ['ginecologia', 'obstetricia', 'ginecologia y obstetricia'],
+  'FEA Otorrinolaringología': ['otorrino', 'orl'],
+  'FEA Psicología Clínica': ['psicologo/a clinico/a', 'psicologo/a', 'psicologia'],
+  'FEA Radio Farmacia': ['radiofarmacia'],
+  'FEA Radiodiagnóstico': ['radiologia', 'radiologo/a'],
+  'FEA Radiofísica Hospitalaria': ['radiofisica'],
+  'FEA Laboratorio Clínico': ['analisis clinicos'],
+  'FEA Medicina Preventiva': ['medicina preventiva y salud publica'],
+  'Medicina de recursos avanzados de cuidados paliativos': ['cuidados paliativos', 'paliativos'],
+  'Médico/a de Admisión y Documentación Clínica': ['medico/a de admision', 'documentacion clinica'],
+  'Médico/a del Trabajo': ['medico/a especialista en medicina del trabajo'],
+  'Médico/a Familia': ['medicina familiar y comunitaria', 'medico/a de familia y comunitaria', 'mfyc'],
+  'Pediatra de Atención Primaria': ['pediatra', 'pediatra de ap', 'pediatra atencion primaria'],
+  'Epidemiólogo/a Atención Primaria': ['epidemiologo/a', 'epidemiologo/a de ap', 'epidemiologo/a ap'],
+  'Farmacéutico Atención Primaria': [
+    'farmaceutico/a atencion primaria',
+    'farmaceutico/a de ap',
+    'farmaceutico/a ap',
+  ],
+  'Técnico/a Superior en Nutrición y Control de Alimentos': ['nutricion y control de alimentos'],
+  'Enfermero/a': ['diplomado/a en enfermeria', 'due'],
+  'Enfermero/a Especialista en Enfermería del Trabajo': ['enfermeria del trabajo'],
+  'Enfermero/a Especialista en Enfermería de Salud Mental': ['enfermeria de salud mental'],
+  'Enfermero/a Especialista en Enfermería Obstétrico-Ginecológica (Matrón/a)': [
+    'matrona',
+    'enfermeria obstetrico ginecologica',
+  ],
+  'Enfermero/a Especialista en Enfermería familiar y comunitaria': [
+    'enfermeria familiar y comunitaria',
+  ],
+  'Enfermero/a Especialista en Enfermería Pediátrica': ['enfermeria pediatrica'],
+  'Fisioterapeuta': ['fisioterapia', 'fisio'],
+  'Logopeda': ['logopedia'],
+  'Podólogo/a': ['podologia'],
+  'Terapeuta Ocupacional': ['terapia ocupacional'],
+  'Técnico/a Especialista Dietética y Nutrición': ['dietetica y nutricion', 'tecnico/a en dietetica'],
+  'Técnico/a Especialista en Documentación Sanitaria': ['documentacion sanitaria'],
+  'Técnico/a Especialista en Mantenimiento de Edificios e Instalaciones Industriales': [
+    'tec mantenimiento',
+    'tecnico/a mantenimiento',
+  ],
+  'Técnico/a Especialista en Informática': ['informatico/a'],
+  'Técnico/a en Cuidados Auxiliares de Enfermería': [
+    'tecnico/a de cuidados auxiliares de enfermeria',
+    'auxiliares de enfermeria',
+  ],
+  'Técnico/a Función Administrativa': ['tecnico/a de la funcion administrativa'],
+  'Téc. Salud Educación para la Salud y Participación Comunitaria': [
+    'educacion para la salud',
+    'participacion comunitaria',
+  ],
+  'Téc. Salud Sanidad Ambiental': ['sanidad ambiental'],
+  'Técnico/a de Promoción en Donación de Sangre': ['donacion de sangre', 'promocion donacion sangre'],
+  'Auxiliar Administrativo/a': ['auxiliar administrativo', 'aux administrativo'],
+  'Celador/a Conductor/a': ['celador/a-conductor/a', 'celador conductor', 'conductor/a'],
+  'Veterinario/a': ['veterinario', 'veterinaria'],
+};
+
+final Map<String, List<String>> _extraByKey = {
+  for (final e in _extra.entries) normalizeTerm(e.key): e.value,
+};
+
+/// Claves de la tabla de nombres cortos (las usa el test de comprobacion).
+List<String> get extraAliasKeys => _extraByKey.keys.toList();
+
+/// Variantes automaticas: FEA sin "FEA"; Tecnico/a Especialista X como
+/// "Tecnico/a X" y "Tecnico/a Superior X".
+List<String> _autoPhrases(String key) {
+  if (key.startsWith('fea ')) return [key.substring(4)];
+  const pre = 'tecnico/a especialista ';
+  if (key.startsWith(pre)) {
+    final r = key.substring(pre.length);
+    return ['tecnico/a $r', 'tecnico/a superior $r'];
+  }
+  return const [];
+}
+
+List<String> _phrasesFor(Group g) {
+  final key = normalizeTerm(g.name);
+  final base = <String>[
+    g.name,
+    ...?_aliases[key],
+    ...?_extraByKey[key],
+    ..._autoPhrases(key),
+  ];
+  if (key.startsWith('fea ')) {
+    return [...base, for (final p in base.skip(1)) 'fea $p'];
+  }
+  return base;
+}
 /// Frases fijas de los carteles que no son categorías (dan falsos positivos).
 const _noise = [
   'via administrativa',
@@ -148,6 +256,8 @@ String _prep(String text) {
   for (final n in _noise) {
     t = t.replaceAll(' $n ', '  ');
   }
+  t = t.replaceAll(RegExp(r' (?:caracter|naturaleza|indole) administrativ(?:o|a|os|as) '), '  ');
+  t = t.replaceAll(RegExp(r' (?:caracter|naturaleza|indole) administrativ(?:o|a|os|as) '), '  ');
   for (final e in _fixes.entries) {
     t = t.replaceAll(' ${e.key} ', ' ${e.value} ');
   }
@@ -202,7 +312,7 @@ _Found _matchCategories(String text, List<Group> groups) {
   final cands = <_Cand>[];
   for (final g in groups) {
     if (g.coversAll || g.legacy) continue;
-    final phrases = <String>[g.name, ...?_aliases[normalizeTerm(g.name)]];
+    final phrases = _phrasesFor(g);
     for (final p in phrases) {
       final toks = _tokens(p);
       if (toks.isEmpty) continue;

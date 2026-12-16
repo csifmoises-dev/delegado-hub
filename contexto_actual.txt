@@ -218,6 +218,38 @@ Falta:
 - Cartel 03.12 (Bolsa A1 y A2 sanitarios): en gris se leia "A!" y el proposer proponia solo A2 Sanitario (10 grupos) como seguro. Corregido en group_proposer.dart: alias OCR (a/al/ai + "y A2/C1/C2" = A1) y colectivo con nivel colgando = no seguro. Tests nuevos.
 - Orig no se usa en la web: sin el texto rosa caeria en aviso general (106).
 - Pendiente: integrar OCR web (gris) en la app, leer PDF, probar APK.
+## Actualizacion 14/12/2026
+- Prueba OCR web (tools\ocr_web_prueba, comparar.ps1): variante elegida para la web = GRIS (12 de 13 carteles igual que Windows; orig falla en 3 porque pierde los titulos en recuadro de color; inv y combo no aportan).
+- Cartel 03.12 (Bolsa A1 y A2 sanitarios): la web leia "A!" y el proposer proponia solo A2 Sanitario (10 grupos) como seguro. Corregido en group_proposer.dart: alias OCR (a/al/ai + "y A2/C1/C2" = A1) y colectivo con nivel colgando = no seguro. Dos tests nuevos, 15 en verde, analyze limpio.
+- Orig no se usa en la web: sin el texto rosa caeria en aviso general (106 grupos).
+- Pendiente: integrar el OCR web (gris) en la app, leer PDF, probar APK.
+
+## Actualizacion 14/12/2026 (2)
+- OCR web integrado: Tesseract.js con lectura en gris. Archivos: web/ocr/ (lib, lang, ocr_web.js), lib/features/inbox/ocr_web.dart, ocr_reader.dart (export condicional js_interop) y script en web/index.html. readImageBytes ya lee en web, asi que Redactar y Pendientes App funcionan igual que en Windows.
+- Limite de texto OCR sigue en 1500 caracteres (_maxOcr en add_posters.dart).
+- Pendiente: probar en la web publicada (cartel 03.12, Urologia), leer PDF, probar APK.
+
+## Actualizacion 14/12/2026 (2)
+- Prueba OCR Android (laboratorio, 11 carteles, variantes orig / gris / gris sin ampliar): ML Kit lee bien los titulos en recuadro con la imagen original. El gris ampliado empeora (ŞIF, activVo, LISTAD0). Decision: Android sigue con orig, sin preprocesar.
+- ML Kit lee "/a" como "la" (Tecnicola, Epidemiologola, Enfermerola, Monitorla). group_proposer.dart admite "ola" y "la" en las palabras con barra. Tests nuevos con texto real del movil.
+- readImageBytes usa Platform.pathSeparator (antes dejaba archivos sueltos en la cache de Android).
+- lib/main_ocr_lab.dart: APK de laboratorio (flutter build apk -t lib/main_ocr_lab.dart). No forma parte de la app.
+- Pendiente: token del bot en el APK (se pierde), probar Varios en el APK, leer PDF, integrar OCR web en la app.
+
+15/12: envío automático en código, pendiente de reglas de Firestore. Cola con estados en pending (autoState: programado, enviando, duda, error, cancelado), auto_sender.dart y auto_settings.dart, interruptor en Ajustes (documento settings/app).
+Redactar: límite de 50 y arrastrar y soltar con desktop_drop. Con el mensaje vacío envía en automático. Lo dudoso o fallido queda en Pendientes, con nota.
+Avisos generales (más de 12 canales): espera configurable (0, 1, 5, 10 o 30 min) con "Cancelar envío". Ritmo de 1,5 s por canal. Funciona con la app abierta y se retoma al reabrir.
+Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace la app (pending sin update). No desplegar sin comparar con las de la consola.
+15/12: decidido que el envío automático en el APK en segundo plano se haga con servicio en primer plano (flutter_foreground_task), sin coste. Solo activo mientras haya envíos programados o en curso. Pendiente: volcado de la configuración de Android, bloque y prueba en el móvil, con la batería en "Sin restricciones".
+## Actualizacion 15/12/2026 (columna Servicio en PDF)
+- Todos los listados PDF llevan ahora la columna Servicio: census_pdf.dart (Censo, entre Centro y Estado) y groups_pdf.dart (PDF de Grupos y de Sin grupo, tras Centro). Pendiente de probar en Windows.
+## Actualizacion 15/12/2026 (nombres cortos en el lector)
+- group_proposer.dart: tabla _extra con nombres cortos para ~60 grupos (copia en .bak3), variantes automaticas (FEA sin "FEA"; Tecnico/a Especialista X como "Tecnico/a X" y "Tecnico/a Superior X") y funcion _phrasesFor. Test nuevo test\group_aliases_test.dart. Pendiente: probar con JPG reales; despues leer PDF (pdfrx + OCR). Sigue pendiente subir _maxOcr (1500).
+
+## Actualizacion 16/12/2026 (Administrativo y texto legal)
+- group_proposer.dart (_prep): se borra "caracter/naturaleza/indole + administrativo/a" antes de reconocer categorias, para que "con caracter administrativo" no active Administrativo/a. Test nuevo: test\group_admin_test.dart (24 tests en verde, analyze limpio). Copia en group_proposer.dart.bak4.
+- Pendiente de probar con un cartel real (campo Leido de "Ver lectura").
+- Aparcado: selector de Pendientes por secciones (A1, A2...), el bloque no se llegó a aplicar. Sin compilar todavía.
 
 ===== docs\ideas.md =====
 <!-- docs/ideas.md -->
@@ -270,8 +302,8 @@ lib\app\app.dart  (681 B)  2026-12-09 12:36
 lib\app\auth_gate.dart  (1.772 B)  2026-12-03 14:28
 lib\app\functions_page.dart  (2.082 B)  2026-12-13 12:11
 lib\app\functions_page.dart.bak  (2.195 B)  2026-12-03 14:28
-lib\app\home_page.dart  (4.894 B)  2026-12-13 12:11
-lib\app\home_page.dart.bak  (4.871 B)  2026-12-13 12:11
+lib\app\home_page.dart  (5.296 B)  2026-12-15 07:48
+lib\app\home_page.dart.bak  (4.894 B)  2026-12-13 12:11
 lib\app\theme\app_colors.dart  (379 B)  2026-12-03 14:28
 lib\app\theme\app_theme.dart  (1.158 B)  2026-12-03 14:28
 lib\app\theme\csif_logo.dart  (433 B)  2026-12-03 14:28
@@ -304,7 +336,8 @@ lib\features\census\census_official.dart  (4.236 B)  2026-12-10 08:48
 lib\features\census\census_options.dart  (329 B)  2026-12-03 12:21
 lib\features\census\census_page.dart  (8.936 B)  2026-12-12 22:20
 lib\features\census\census_page.dart.bak  (8.913 B)  2026-12-12 10:28
-lib\features\census\census_pdf.dart  (2.448 B)  2026-12-06 10:29
+lib\features\census\census_pdf.dart  (2.471 B)  2026-12-15 18:21
+lib\features\census\census_pdf.dart.bak  (2.533 B)  2026-12-15 18:13
 lib\features\census\census_person.dart  (2.095 B)  2026-12-07 08:44
 lib\features\census\census_providers.dart  (3.301 B)  2026-12-12 09:05
 lib\features\census\census_providers.dart.bak  (3.288 B)  2026-12-11 13:06
@@ -325,10 +358,13 @@ lib\features\census\google_client_io.dart  (1.401 B)  2026-12-04 09:29
 lib\features\census\google_client_web.dart  (379 B)  2026-12-04 09:46
 lib\features\census\new_person_page.dart  (5.528 B)  2026-12-10 08:50
 lib\features\census\new_person_page.dart.bak  (5.406 B)  2026-12-06 10:26
+lib\features\census\pdf_output.dart  (1.543 B)  2026-12-15 18:21
 lib\features\census\sheets_auth.dart  (1.831 B)  2026-12-08 15:38
 lib\features\channels\channel_detector.dart  (1.272 B)  2026-12-07 15:29
-lib\features\channels\channel_sender.dart  (819 B)  2026-12-02 11:42
-lib\features\channels\telegram_sender.dart  (2.905 B)  2026-12-03 14:28
+lib\features\channels\channel_sender.dart  (1.129 B)  2026-12-15 07:29
+lib\features\channels\channel_sender.dart.bak  (819 B)  2026-12-02 11:42
+lib\features\channels\telegram_sender.dart  (4.448 B)  2026-12-15 07:29
+lib\features\channels\telegram_sender.dart.bak  (2.905 B)  2026-12-03 14:28
 lib\features\channels\whatsapp_business_opener.dart  (911 B)  2026-12-05 08:00
 lib\features\channels\whatsapp_share_sender.dart  (1.032 B)  2026-12-02 12:01
 lib\features\contacts\category_section.dart  (2.549 B)  2026-12-03 14:28
@@ -363,50 +399,166 @@ lib\features\groups\group_terms.dart  (1.452 B)  2026-12-07 09:03
 lib\features\groups\groups_page.dart  (8.337 B)  2026-12-11 06:04
 lib\features\groups\groups_page.dart.bak  (7.278 B)  2026-12-08 14:38
 lib\features\groups\groups_page.dart.bak2  (8.455 B)  2026-12-10 19:50
-lib\features\groups\groups_pdf.dart  (3.055 B)  2026-12-08 14:26
+lib\features\groups\groups_pdf.dart  (3.159 B)  2026-12-15 18:21
+lib\features\groups\groups_pdf.dart.bak  (3.141 B)  2026-12-15 18:09
 lib\features\groups\groups_repository.dart  (966 B)  2026-12-07 08:54
 lib\features\groups\link_channels_page.dart  (4.552 B)  2026-12-07 15:29
 lib\features\groups\ungrouped_tab.dart  (2.654 B)  2026-12-08 14:26
-lib\features\inbox\add_posters.dart  (3.134 B)  2026-12-13 19:45
-lib\features\inbox\add_posters.dart.bak  (3.159 B)  2026-12-13 19:44
+lib\features\inbox\add_posters.dart  (3.912 B)  2026-12-15 07:48
+lib\features\inbox\add_posters.dart.bak  (3.134 B)  2026-12-13 19:45
 lib\features\inbox\allowed_users_repository.dart  (590 B)  2026-12-02 14:09
-lib\features\inbox\group_proposer.dart  (12.358 B)  2026-12-14 14:40
-lib\features\inbox\group_proposer.dart.bak  (11.981 B)  2026-12-14 14:40
+lib\features\inbox\auto_sender.dart  (8.677 B)  2026-12-15 07:58
+lib\features\inbox\auto_sender.dart.bak  (8.615 B)  2026-12-15 07:48
+lib\features\inbox\auto_settings.dart  (1.101 B)  2026-12-15 07:48
+lib\features\inbox\group_proposer.dart  (18.042 B)  2026-12-16 09:19
+lib\features\inbox\group_proposer.dart.bak  (12.358 B)  2026-12-14 14:40
+lib\features\inbox\group_proposer.dart.bak2  (12.369 B)  2026-12-14 16:50
+lib\features\inbox\group_proposer.dart.bak3  (12.425 B)  2026-12-14 16:50
+lib\features\inbox\group_proposer.dart.bak4  (17.943 B)  2026-12-16 08:13
 lib\features\inbox\inbox_item.dart  (1.570 B)  2026-12-11 16:54
 lib\features\inbox\inbox_item.dart.bak  (1.275 B)  2026-12-02 14:35
-lib\features\inbox\ocr_mlkit.dart  (4.009 B)  2026-12-14 11:33
-lib\features\inbox\ocr_mlkit.dart.bak  (4.009 B)  2026-12-14 11:29
+lib\features\inbox\keep_alive.dart  (2.435 B)  2026-12-15 07:58
+lib\features\inbox\ocr_mlkit.dart  (4.032 B)  2026-12-14 16:34
+lib\features\inbox\ocr_mlkit.dart.bak  (4.009 B)  2026-12-14 11:33
 lib\features\inbox\ocr_reader.dart  (151 B)  2026-12-14 14:45
 lib\features\inbox\ocr_reader.dart.bak  (99 B)  2026-12-06 20:40
 lib\features\inbox\ocr_stub.dart  (206 B)  2026-12-13 11:49
 lib\features\inbox\ocr_stub.dart.bak  (178 B)  2026-12-13 11:34
 lib\features\inbox\ocr_web.dart  (683 B)  2026-12-14 14:45
-lib\features\inbox\pending_page.dart  (25.043 B)  2026-12-13 20:03
-lib\features\inbox\pending_page.dart.bak  (24.089 B)  2026-12-13 19:50
-lib\features\inbox\pending_repository.dart  (5.058 B)  2026-12-13 11:15
-lib\features\inbox\pending_repository.dart.bak  (4.402 B)  2026-12-11 16:54
-lib\features\inbox\share_importer.dart  (4.339 B)  2026-12-11 16:54
-lib\features\inbox\share_importer.dart.bak  (4.019 B)  2026-12-06 20:52
+lib\features\inbox\pending_page.dart  (27.150 B)  2026-12-15 07:48
+lib\features\inbox\pending_page.dart.bak  (24.805 B)  2026-12-15 07:29
+lib\features\inbox\pending_repository.dart  (7.831 B)  2026-12-15 07:48
+lib\features\inbox\pending_repository.dart.bak  (5.058 B)  2026-12-13 11:15
+lib\features\inbox\share_importer.dart  (4.705 B)  2026-12-15 07:48
+lib\features\inbox\share_importer.dart.bak  (4.339 B)  2026-12-11 16:54
 lib\features\inbox\share_receiver.dart  (1.704 B)  2026-12-06 19:56
 lib\features\inbox\telegram_forwarder.dart  (1.283 B)  2026-12-02 14:35
 lib\features\inbox\telegram_inbox.dart  (1.101 B)  2026-12-03 19:24
-lib\features\messages\compose_page.dart  (15.842 B)  2026-12-13 19:32
-lib\features\messages\compose_page.dart.bak  (15.804 B)  2026-12-13 19:28
-lib\features\messages\history_page.dart  (1.735 B)  2026-12-03 14:28
-lib\features\messages\history_repository.dart  (1.726 B)  2026-12-02 11:36
+lib\features\messages\compose_page.dart  (22.419 B)  2026-12-15 07:48
+lib\features\messages\compose_page.dart.bak  (21.341 B)  2026-12-15 07:46
+lib\features\messages\history_page.dart  (3.525 B)  2026-12-15 07:29
+lib\features\messages\history_page.dart.bak  (1.735 B)  2026-12-03 14:28
+lib\features\messages\history_repository.dart  (3.131 B)  2026-12-15 07:29
+lib\features\messages\history_repository.dart.bak  (1.726 B)  2026-12-02 11:36
+lib\features\messages\telegram_image.dart  (4.624 B)  2026-12-15 07:29
 lib\features\settings\bot_token_store.dart  (776 B)  2026-12-03 18:58
-lib\features\settings\settings_page.dart  (4.179 B)  2026-12-07 12:37
+lib\features\settings\settings_page.dart  (6.285 B)  2026-12-15 07:48
+lib\features\settings\settings_page.dart.bak  (4.179 B)  2026-12-07 12:37
 lib\features\users\app_user.dart  (304 B)  2026-12-02 07:55
 lib\features\users\auth_providers.dart  (611 B)  2026-12-02 07:55
 lib\features\users\auth_repository.dart  (965 B)  2026-12-02 07:55
 lib\features\users\login_page.dart  (3.381 B)  2026-12-03 14:28
 lib\features\users\user_role.dart  (236 B)  2026-12-02 07:55
 lib\main.dart  (687 B)  2026-12-06 12:34
+lib\main_ocr_lab.dart  (5.166 B)  2026-12-14 16:40
+lib\main_ocr_lab.dart.bak  (5.212 B)  2026-12-14 16:39
 
 ===== git status =====
-
+ M .firebase/hosting.YnVpbGRcd2Vi.cache
+ M android/app/src/main/AndroidManifest.xml
+ M contexto_actual.txt
+ D contexto_ocr.txt
+ D docs/contexto_baja.txt
+ D docs/contexto_carteles.txt
+ D docs/contexto_censo.txt
+ D docs/contexto_estado.txt
+ D docs/contexto_extra.txt
+ M docs/estado.md
+ M lib/features/census/census_pdf.dart
+ M lib/features/groups/groups_pdf.dart
+ M lib/features/inbox/group_proposer.dart
+?? android/app/src/main/AndroidManifest.xml.bak2
+?? lib/features/census/census_pdf.dart.bak
+?? lib/features/census/pdf_output.dart
+?? lib/features/groups/groups_pdf.dart.bak
+?? lib/features/inbox/group_proposer.dart.bak3
+?? lib/features/inbox/group_proposer.dart.bak4
+?? test/group_admin_test.dart
+?? test/group_aliases_test.dart
+?? volcado_tarea1.txt
+?? volcado_tarea2.txt
 
 ===== git log (ultimos 8 con archivos) =====
+2087a52 2026-12-15 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache         |  30 +--
+ android/app/src/main/AndroidManifest.xml     |   9 +
+ android/app/src/main/AndroidManifest.xml.bak |  47 +++++
+ docs/estado.md                               |   3 +-
+ lib/features/inbox/auto_sender.dart          |   2 +
+ lib/features/inbox/auto_sender.dart.bak      | 287 +++++++++++++++++++++++++++
+ lib/features/inbox/keep_alive.dart           |  76 +++++++
+ pubspec.lock                                 |  72 +++++++
+ pubspec.yaml                                 |   1 +
+ pubspec.yaml.bak                             |   1 +
+ 10 files changed, 512 insertions(+), 16 deletions(-)
+
+20def81 2026-12-15 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache           |  30 +--
+ docs/estado.md                                 |   7 +-
+ firestore.rules                                |   9 +-
+ firestore.rules.bak                            |  53 +++++
+ lib/app/home_page.dart                         |  17 +-
+ lib/app/home_page.dart.bak                     |   2 +-
+ lib/features/inbox/add_posters.dart            |  38 +++-
+ lib/features/inbox/add_posters.dart.bak        |   1 -
+ lib/features/inbox/auto_sender.dart            | 287 +++++++++++++++++++++++++
+ lib/features/inbox/auto_settings.dart          |  39 ++++
+ lib/features/inbox/pending_page.dart           |  79 ++++++-
+ lib/features/inbox/pending_page.dart.bak       |  13 ++
+ lib/features/inbox/pending_repository.dart     |  92 +++++++-
+ lib/features/inbox/pending_repository.dart.bak |  19 ++
+ lib/features/inbox/share_importer.dart         |  12 ++
+ lib/features/inbox/share_importer.dart.bak     |  11 +
+ lib/features/messages/compose_page.dart        |  79 +++++--
+ lib/features/messages/compose_page.dart.bak    | 159 +++++++++++++-
+ lib/features/settings/settings_page.dart       |  61 ++++++
+ lib/features/settings/settings_page.dart.bak   | 146 +++++++++++++
+ pubspec.lock                                   |  16 ++
+ pubspec.yaml                                   |   1 +
+ pubspec.yaml.bak                               |  57 +++++
+ windows/flutter/generated_plugin_registrant.cc |   3 +
+ windows/flutter/generated_plugins.cmake        |   1 +
+ 25 files changed, 1181 insertions(+), 51 deletions(-)
+
+254f445 2026-12-15 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache              |  30 +-
+ b.ToString()                                      | 339 ++++++++++++++++++++++
+ iondelegado_hub                                   |  71 +++++
+ lib/features/channels/channel_sender.dart         |  18 +-
+ lib/features/channels/channel_sender.dart.bak     |  35 +++
+ lib/features/channels/telegram_sender.dart        | 109 +++++--
+ lib/features/channels/telegram_sender.dart.bak    |  86 ++++++
+ lib/features/inbox/pending_page.dart              |  13 +
+ lib/features/inbox/pending_page.dart.bak          |  22 ++
+ lib/features/messages/compose_page.dart           | 159 +++++++++-
+ lib/features/messages/compose_page.dart.bak       |   2 +-
+ lib/features/messages/history_page.dart           |  97 +++++--
+ lib/features/messages/history_page.dart.bak       |  55 ++++
+ lib/features/messages/history_repository.dart     |  55 +++-
+ lib/features/messages/history_repository.dart.bak |  62 ++++
+ lib/features/messages/telegram_image.dart         | 160 ++++++++++
+ 16 files changed, 1244 insertions(+), 69 deletions(-)
+
+9f392d0 2026-12-14 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache        |  30 +--
+ docs/estado.md                              |  19 +-
+ lib/features/inbox/group_proposer.dart      |   7 +-
+ lib/features/inbox/group_proposer.dart.bak  |  12 +-
+ lib/features/inbox/group_proposer.dart.bak2 | 361 ++++++++++++++++++++++++++++
+ lib/main_ocr_lab.dart                       |   4 +-
+ lib/main_ocr_lab.dart.bak                   | 168 +++++++++++++
+ test/group_proposer_test.dart               |  35 ++-
+ test/group_proposer_test.dart.bak           |  21 ++
+ 9 files changed, 632 insertions(+), 25 deletions(-)
+
+38fc6b4 2026-12-14 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache |  24 +-
+ contexto_actual.txt                  | 533 +++++++++++++++++++++++++++++++++++
+ contexto_ocr.txt                     | 399 ++++++++++++++++++++++++++
+ lib/features/inbox/ocr_mlkit.dart    |   2 +-
+ lib/main_ocr_lab.dart                | 168 +++++++++++
+ 5 files changed, 1113 insertions(+), 13 deletions(-)
+
 3470520 2026-12-14 Actualizacion
  .firebase/hosting.YnVpbGRcd2Vi.cache | 66 ++++++++++++++++++------------------
  1 file changed, 33 insertions(+), 33 deletions(-)
@@ -454,80 +606,3 @@ lib\main.dart  (687 B)  2026-12-06 12:34
 f69115d 2026-12-14 Actualizacion
  .firebase/hosting.YnVpbGRcd2Vi.cache | 22 +++++++++++-----------
  1 file changed, 11 insertions(+), 11 deletions(-)
-
-4415b48 2026-12-14 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache | 30 +++++++++++++++---------------
- 1 file changed, 15 insertions(+), 15 deletions(-)
-
-7b2a8f9 2026-12-14 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache       |   30 +-
- .gitignore                                 |    2 +
- CLAUDE.md                                  |    2 +-
- CLAUDE.md.bak                              |   37 +
- analisis.txt                               |  Bin 2004 -> 0 bytes
- contexto_actual.txt                        |  519 --------
- contexto_baja.txt                          |  701 -----------
- contexto_bandeja.txt                       |  220 ----
- contexto_carteles.txt                      | 1801 ----------------------------
- contexto_censo.txt                         | 1206 -------------------
- contexto_cierre.txt                        |  630 ----------
- contexto_compartir.txt                     |  898 --------------
- contexto_compose.txt                       |  580 ---------
- contexto_desaf.txt                         |  248 ----
- contexto_errores.txt                       |  860 -------------
- contexto_estado.txt                        |  897 --------------
- contexto_form.txt                          |  529 --------
- contexto_historial.txt                     |  198 ---
- contexto_layout.txt                        |  363 ------
- contexto_menu.txt                          |  445 -------
- contexto_pendientes_archivo.txt            |  276 -----
- contexto_pestanas.txt                      |  992 ---------------
- contexto_quick.txt                         |   73 --
- contexto_redactar.txt                      | 1228 -------------------
- contexto_subida.txt                        |  458 -------
- contexto_tarea1.txt                        |  650 ----------
- docs/CLAUDE.md                             |    2 +-
- docs/CLAUDE.md.bak                         |   38 +
- docs/estado.md                             |   12 +
- docs/estado.md.bak                         |  200 +++
- docs/ideas.md                              |    7 +
- docs/ideas.md.bak                          |   37 +
- docs/subir_al_proyecto/CLAUDE.md           |   37 +
- docs/subir_al_proyecto/estado.md           |  212 ++++
- docs/subir_al_proyecto/ideas.md            |   44 +
- estructura.txt                             |   99 --
- flutter_01.png                             |    0
- gradle_log.txt                             |  Bin 39036 -> 0 bytes
- lib/features/inbox/group_proposer.dart     |    8 +
- lib/features/inbox/group_proposer.dart.bak |    2 +-
- lib/features/inbox/pending_page.dart       |   22 +
- lib/features/inbox/pending_page.dart.bak   |  119 +-
- log.txt                                    |  Bin 3276 -> 0 bytes
- prueba_ocr.txt                             |  206 ----
- test/group_proposer_test.dart              |   30 +
- test/group_proposer_test.dart.bak          |    7 +-
- 46 files changed, 826 insertions(+), 14099 deletions(-)
-
-1fdf1e0 2026-12-13 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache | 30 +++++++++++++++---------------
- 1 file changed, 15 insertions(+), 15 deletions(-)
-
-b857011 2026-12-13 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache     |  30 +-
- contexto_subida.txt                      | 458 +++++++++++++++++++++++++++++++
- lib/features/inbox/add_posters.dart      |  92 +++++++
- lib/features/inbox/add_posters.dart.bak  |  93 +++++++
- lib/features/inbox/pending_page.dart     | 138 +++++++++-
- lib/features/inbox/pending_page.dart.bak | 103 ++++++-
- 6 files changed, 887 insertions(+), 27 deletions(-)
-
-92ab92a 2026-12-13 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache        |  30 ++--
- contexto_bandeja.txt                        | 220 ++++++++++++++++++++++++++++
- lib/features/inbox/group_proposer.dart      |   2 +-
- lib/features/inbox/group_proposer.dart.bak  |  46 +++---
- lib/features/messages/compose_page.dart     |  28 +++-
- lib/features/messages/compose_page.dart.bak | 138 +++++++++++++----
- test/group_proposer_test.dart               |   7 +-
- test/group_proposer_test.dart.bak           |  14 +-
- 8 files changed, 405 insertions(+), 80 deletions(-)

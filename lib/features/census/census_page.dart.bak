@@ -32,7 +32,7 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
 
   bool get _isAgsSur => widget.source.sheetId == censusSources.first.sheetId;
   bool _esActivoAgs(CensusPerson p) =>
-      p.get(CensusKeys.center).trim().toUpperCase() != 'DESEMPLEADOS';
+      !{'DESEMPLEADOS', 'JUBILADOS'}.contains(p.get(CensusKeys.center).trim().toUpperCase());
 
   @override
   void initState() {

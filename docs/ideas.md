@@ -42,3 +42,10 @@
 - PDF: leer texto directo o rasterizar con printing y pasar por OCR (pendiente).
 - Web con OCR: descargar el cartel por file_id y leerlo en el primer dispositivo con OCR (pendiente).
 - Boton "He olvidado mi contrasena" en el login sigue pendiente.
+## Sincronizar traslados (16/12/2026, en diseño)
+- Botón "+" arriba a la derecha en Censo AGS Sur. Se adjunta un Excel de traslados por grupo profesional (una pestaña por categoría; columnas DNI parcial ***1234**, APELLIDOS, NOMBRE y DESTINO ADJUDICADO con código de 4 cifras).
+- Coincidencia: nombre normalizado parecido Y 4 dígitos centrales iguales; si falla uno, no cuenta. Se aplica todo, sin atender denegadas ni condicionadas.
+- AGS Sur a otro centro de Sevilla: sale del AGS Sur y cambia el centro en el provincial. Provincial a AGS Sur: alta. Provincial a otra provincia: desaparece del provincial. Mismo centro: se ignora.
+- Hace falta tabla código de destino a centro de nuestro censo (8925 = H. VALME, 8218 = Dispositivo Apoyo Sevilla Sur; los de Sevilla empiezan por 8).
+- Siempre simulación, copia previa y confirmación antes de aplicar.
+- Aparcado: personas que no están en ningún censo y vienen a Valme (sin certeza, no se guardan datos).
