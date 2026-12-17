@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'census_form_widgets.dart';
+import 'census_date_input.dart';
 import 'census_lists.dart';
 import 'census_multi_field.dart';
 import 'census_options.dart';
@@ -53,6 +54,9 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   Map<String, List<String>> _agsSaved = const {};
   late final _name = TextEditingController(text: widget.person.name);
   late final _dni = TextEditingController(text: widget.person.dni);
+  late final _dniValid = TextEditingController(
+    text: widget.person.get(CensusKeys.dniValid),
+  );
   late final _phone = TextEditingController(text: widget.person.phone);
   late final _email = TextEditingController(text: widget.person.email);
   late final Map<String, String> _sel = {
@@ -93,6 +97,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   void dispose() {
     _name.dispose();
     _dni.dispose();
+    _dniValid.dispose();
     _phone.dispose();
     _email.dispose();
     super.dispose();
@@ -102,6 +107,9 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       ref.read(censusProviderFor(widget.source)).people;
 
   bool get _isSmall => widget.source.sheetId == censusSources.first.sheetId;
+
+  bool get _hasDniValid =>
+      widget.person.values.containsKey(CensusKeys.dniValid);
 
   /// Lista oficial de categorías (los grupos). Vacía si no ha llegado.
   List<String> get _official {
@@ -248,6 +256,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   Map<String, String> _values() => {
     CensusKeys.name: _name.text.trim(),
     CensusKeys.dni: _dni.text.trim().toUpperCase(),
+    if (_hasDniValid) CensusKeys.dniValid: _dniValid.text.trim(),
     CensusKeys.phone: _phone.text.replaceAll(RegExp(r'\s'), ''),
     CensusKeys.email: _email.text.trim(),
     if (widget.person.hasExtraColumn)
@@ -275,6 +284,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
         (x) => x.row != widget.person.row && x.dni.toUpperCase() == dni,
       );
       if (dup) return 'Ya existe otra persona con ese DNI';
+    }
+    final dv = v[CensusKeys.dniValid] ?? '';
+    if (dv.isNotEmpty && !isValidEsDate(dv)) {
+      return 'La validez del DNI no es una fecha válida (dd/mm/aaaa)';
     }
     final em = v[CensusKeys.email]!;
     if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
@@ -418,6 +431,22 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     );
   }
 
+  Widget _dateField(String label, TextEditingController c) {
+    return TextField(
+      controller: c,
+      keyboardType: TextInputType.number,
+      inputFormatters: [DateSlashFormatter()],
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: '__/__/____',
+        prefixIcon: const Icon(Icons.event),
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
   Widget _opt(
     String label,
     String key, {
@@ -506,6 +535,8 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                     type: TextInputType.phone,
                   ),
                   _text('DNI (opcional)', _dni, Icons.badge),
+                  if (_hasDniValid)
+                    _dateField('Validez del DNI (opcional)', _dniValid),
                   _text(
                     'Correo (opcional)',
                     _email,

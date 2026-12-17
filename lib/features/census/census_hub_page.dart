@@ -2,6 +2,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'censo_sync_page.dart';
 import 'census_desaf.dart';
 import 'census_desaf_page.dart';
 import 'census_filters.dart';
@@ -171,13 +172,18 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
           PopupMenuButton<String>(
             tooltip: 'Sincronizar',
             onSelected: (v) {
-              if (v == 'traslados') {
+              if (v == 'censo') {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const CensoSyncPage()),
+                );
+              } else if (v == 'traslados') {
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const TrasladosPage()),
                 );
               }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'censo', child: Text('Censo')),
               PopupMenuItem(value: 'traslados', child: Text('Traslados')),
               PopupMenuItem(
                 value: 'opes',

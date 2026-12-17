@@ -262,3 +262,26 @@ Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace l
 - Destinos: AGS Sur = 8218 (DISPOSITIVO DE APOYO SEVILLA SUR) y 8925 (H. VALME). Resto de 8xxx = Provincial. Resto = otras provincias. traslados_destinos.dart tiene la tabla código → nombre de censo de los hospitales de Andalucía y trasladosHospitales para desplegables.
 - Ficha: en el Provincial, el desplegable de centro incluye esos hospitales; en AGS Sur, "Fuera del AGS" tiene desplegable de hospitales (se puede escribir otro).
 - Pendiente: Apps Script con acción de traslados (SIMULAR = true, copia de seguridad), aplicar con resumen de cifras, decidir qué pasa con Provincial → otra provincia, quitar el acceso antiguo a Traslados en census_page.dart (línea 98), completar DNI de las 98 personas del AGS Sur sin DNI cruzable, revisar los 103 "DNI coincide pero el nombre no".
+## Actualización 17/12/2026 (censo, sincronizar)
+- Hecho: selector "Centro en AGS Sur" en el alta desde el Provincial (todos los centros del censo AGS Sur más las listas guardadas, sin DESEMPLEADOS, JUBILADOS ni FUERA DEL AGS). Quitado el botón antiguo "Sincronizar traslados" dentro del censo AGS Sur.
+- Siguiente: opción "Censo" la primera del menú Sincronizar. Carpeta de Drive del censo: 1lxtzOJfqr45C61c80AcwObdlnvEpyrQG. Carpeta de traslados: 1o01z0o_w0VloyVJipeoM6dkk1wo5d88r. Acepta Excel y Google Sheets (el Sheet se exporta a .xlsx).
+- Reglas: casar por DNI y teléfono; altas y bajas reflejadas; centro del AGS Sur va al AGS Sur y el resto al Provincial; resumen antes de aplicar.
+- Archivo de muestra: Censo_Provincial_17_12_2026.xlsx, hoja "sanidad a 9-12-2026", 6.301 filas, columnas NOMBRE COMPLETO, DNI, CATEGORÍA CENTRO TRABAJO, CENTRO TRABAJO, E-MAIL, EMPRESA, GRUPO SECTOR, PUESTO CENTRO TRABAJO, SUBGRUPO SECTOR, TELÉFONO 1.
+- Pendiente de decidir: criterio AGS Sur (centro o EMPRESA = AREA SUR), qué es una baja del Provincial, permiso de Drive para listar carpetas (ahora el login solo tiene Sheets).
+## Actualización 17/12/2026 (reglas de Sincronizar > Censo, cerradas)
+- Archivo: Excel o Google Sheets de la carpeta de Drive 1lxtzOJfqr45C61c80AcwObdlnvEpyrQG. Casar por DNI y, si no, por teléfono con nombre casi idéntico; si hay duda, a revisión.
+- Existentes: no se edita nada. Excepciones: DNI vacío se rellena (si difiere, se pone el del archivo), teléfono vacío se rellena, centro vacío se rellena con el del archivo. Nunca se tocan categoría, servicio, vinculación ni centro con valor.
+- Altas nuevas: si el centro del archivo es del AGS Sur (normalizando variantes), al AGS Sur; si no, al Provincial. Empresa AREA SUR sin centro reconocido: a revisión.
+- Los que ya están en el Provincial se quedan en el Provincial, aunque el archivo los ponga en el AGS Sur.
+- Bajas: quien no aparece en el archivo (AGS Sur y Provincial) pasa a Desafiliados. En Contactos, si existe se pone la nota DESAFILIADO; si no existe, no se crea.
+- Todo con simulación y resumen de cifras antes de escribir, y copia de seguridad.
+- Prueba con el archivo del 17/12: 6.301 personas; 19 del AGS Sur y 105 del Provincial no aparecen; 363 altas nuevas (32 al AGS Sur, 1 a revisión, 330 al Provincial).
+## Actualización 17/12/2026 (Sincronizar > Censo, fase 1: simulación)
+- Nuevos: censo_sync.dart (lectura del xlsx y comparación), censo_sync_page.dart (pantalla) y test\censo_sync_test.dart. Menú Sincronizar: "Censo" primera opción.
+- Archivo elegido desde el equipo (de momento). Casa por DNI y, si no, por teléfono con nombre igual; nombre parecido = revisión. Solo simulación, no escribe.
+- Resumen: no están en el archivo (AGS Sur y Provincial → Desafiliados), altas (AGS Sur / Provincial / revisar), DNI, teléfono y centro vacíos a rellenar, nombres dudosos, ya en Provincial con centro AGS Sur (no se mueven).
+- Pendiente: leer la carpeta de Drive vía Apps Script (necesita Scripts.txt y las carpetas compartidas con csifagsss@gmail.com), fase de escritura (altas, rellenos, desafiliados con nota en Contactos), normalizar el centro al rellenar en AGS Sur (ahora solo rellena si coincide con un centro ya existente).
+## Actualización 17/12/2026 (validez del DNI)
+- Columna nueva VALIDEZ DNI al final de AGS Sur (O) y Provincial (N), formato Texto sin formato. La ficha muestra "Validez del DNI" bajo el DNI si la hoja tiene la columna.
+- census_date_input.dart: DateSlashFormatter (10122026 -> 10/12/2026) y isValidEsDate. Validación al guardar. Ficha de desafiliados la muestra en solo lectura. Test: test\census_date_input_test.dart.
+- Pendiente de comprobar: que el Apps Script lea y escriba la columna nueva (rango y formato), que baja/recuperar la copien, y añadirla al formulario de alta nueva.

@@ -1,6 +1,7 @@
 // lib/features/census/census_person.dart
 abstract final class CensusKeys {
   static const dni = 'DNI';
+  static const dniValid = 'VALIDEZ DNI';
   static const name = 'NOMBRE COMPLETO';
   static const category = 'CATEGORIA';
   static const categoryExtra = 'CATEGORIAS SECUNDARIAS';

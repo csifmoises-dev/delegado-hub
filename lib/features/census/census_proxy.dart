@@ -1,6 +1,7 @@
 // lib/features/census/census_proxy.dart
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
@@ -44,11 +45,13 @@ Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
   while ({301, 302, 303, 307, 308}.contains(r.statusCode) && saltos < 5) {
     final loc = r.headers['location'];
     if (loc == null || loc.isEmpty) break;
-    r = await http.get(Uri.parse(loc)).timeout(
-      _limit,
-      onTimeout: () =>
-          throw StateError('El censo tarda demasiado en responder (v6).'),
-    );
+    r = await http
+        .get(Uri.parse(loc))
+        .timeout(
+          _limit,
+          onTimeout: () =>
+              throw StateError('El censo tarda demasiado en responder (v6).'),
+        );
     saltos++;
   }
   final raw = utf8.decode(r.bodyBytes);
@@ -174,6 +177,7 @@ List<String> _avisos(Map<String, dynamic> json) {
   final avisos = (json['avisos'] as List?) ?? [];
   return [for (final a in avisos) '$a'];
 }
+
 /// Elimina a una persona del censo AGS Sur (y de contactos y agenda).
 Future<List<String>> deletePersonProxy(
   String sheetId,
@@ -191,4 +195,24 @@ Future<List<String>> deletePersonProxy(
     'name': name,
   });
   return _avisos(json);
+}
+
+/// Archivos (Excel y Google Sheets) de una carpeta de Drive: censo o traslados.
+Future<List<Map<String, String>>> fetchCarpetaProxy(String carpeta) async {
+  final json = await _call({'action': 'carpetaLista', 'carpeta': carpeta});
+  final files = (json['files'] as List?) ?? [];
+  return [
+    for (final f in files)
+      {for (final e in (f as Map).entries) '${e.key}': '${e.value}'},
+  ];
+}
+
+/// Descarga un archivo de esa carpeta como .xlsx (los Google Sheets se exportan).
+Future<Uint8List> fetchArchivoProxy(String carpeta, String fileId) async {
+  final json = await _call({
+    'action': 'carpetaArchivo',
+    'carpeta': carpeta,
+    'fileId': fileId,
+  });
+  return base64Decode('${json['data']}');
 }

@@ -89,9 +89,7 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
         builder: (ctx) => AlertDialog(
           title: const Text('Resultado'),
           content: SingleChildScrollView(
-            child: Text(
-              avisos.isEmpty ? 'Recuperado.' : avisos.join('\n\n'),
-            ),
+            child: Text(avisos.isEmpty ? 'Recuperado.' : avisos.join('\n\n')),
           ),
           actions: [
             FilledButton(
@@ -186,6 +184,7 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
                 title: 'Desafiliado (solo lectura)',
                 children: [
                   _row('DNI', p.dni),
+                  _row('Validez del DNI', p.get(CensusKeys.dniValid)),
                   _row('Teléfono', p.phone),
                   _row('Correo', p.email),
                   _row('Categoría', p.get(CensusKeys.category)),

@@ -13,7 +13,6 @@ import 'census_sort.dart';
 import 'census_sort_menu.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
-import 'traslados_page.dart';
 
 class CensusPage extends ConsumerStatefulWidget {
   const CensusPage({super.key, required this.source});
@@ -24,7 +23,8 @@ class CensusPage extends ConsumerStatefulWidget {
   ConsumerState<CensusPage> createState() => _CensusPageState();
 }
 
-class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProviderStateMixin {
+class _CensusPageState extends ConsumerState<CensusPage>
+    with SingleTickerProviderStateMixin {
   final _ctrl = TextEditingController();
   late final TabController _tabs = TabController(length: 2, vsync: this);
   String _query = '';
@@ -32,8 +32,10 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
   String _sort = CensusKeys.name;
 
   bool get _isAgsSur => widget.source.sheetId == censusSources.first.sheetId;
-  bool _esActivoAgs(CensusPerson p) =>
-      !{'DESEMPLEADOS', 'JUBILADOS'}.contains(p.get(CensusKeys.center).trim().toUpperCase());
+  bool _esActivoAgs(CensusPerson p) => !{
+    'DESEMPLEADOS',
+    'JUBILADOS',
+  }.contains(p.get(CensusKeys.center).trim().toUpperCase());
 
   @override
   void initState() {
@@ -81,23 +83,20 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.source.title),
-        bottom: !_isAgsSur ? null : TabBar(
-          controller: _tabs,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: Colors.white,
-          labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-          tabs: const [Tab(text: 'Activos'), Tab(text: 'No activos')],
-        ),
-        actions: [
-          if (_isAgsSur)
-            IconButton(
-              tooltip: 'Sincronizar traslados',
-              icon: const Icon(Icons.sync_alt),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const TrasladosPage()),
+        bottom: !_isAgsSur
+            ? null
+            : TabBar(
+                controller: _tabs,
+                labelColor: Colors.white,
+                unselectedLabelColor: Colors.white70,
+                indicatorColor: Colors.white,
+                labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+                tabs: const [
+                  Tab(text: 'Activos'),
+                  Tab(text: 'No activos'),
+                ],
               ),
-            ),
+        actions: [
           IconButton(
             tooltip: filtering
                 ? 'Listado PDF (${results.length} resultados)'
@@ -133,7 +132,8 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
                         controller: _ctrl,
                         onChanged: (v) => setState(() => _query = v),
                         decoration: InputDecoration(
-                          hintText: 'Buscar por nombre, DNI o teléfono', isDense: true,
+                          hintText: 'Buscar por nombre, DNI o teléfono',
+                          isDense: true,
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: _query.isEmpty
                               ? null
@@ -169,7 +169,15 @@ class _CensusPageState extends ConsumerState<CensusPage> with SingleTickerProvid
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
-                          if (hasActiveFilters(_filters)) TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact), onPressed: () => setState(() => _filters = {}), child: const Text('Borrar filtros')), CensusSortMenu(
+                          if (hasActiveFilters(_filters))
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: () => setState(() => _filters = {}),
+                              child: const Text('Borrar filtros'),
+                            ),
+                          CensusSortMenu(
                             value: _sort,
                             onChanged: (v) => setState(() => _sort = v),
                           ),
