@@ -1,4 +1,5 @@
 import 'census_official.dart';
+
 // lib/features/census/census_form_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
 import 'census_source.dart';
+import 'traslados_destinos.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 String _date(DateTime d) => '${_two(d.day)}/${_two(d.month)}/${d.year}';
@@ -54,7 +56,9 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   late final _email = TextEditingController(text: widget.person.email);
   late final Map<String, String> _sel = {
     for (final k in _selKeys)
-      k: (k == CensusKeys.status && widget.person.get(k).isEmpty) ? 'ACTIVO' : widget.person.get(k),
+      k: (k == CensusKeys.status && widget.person.get(k).isEmpty)
+          ? 'ACTIVO'
+          : widget.person.get(k),
   };
   late List<String> _extra = [...widget.person.secondary];
   late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
@@ -143,7 +147,8 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   bool get _yaBaja => widget.person.get(CensusKeys.status) == 'BAJA';
 
   bool get _esJubilado =>
-      widget.person.get(CensusKeys.bajaReason).trim().toUpperCase() == 'JUBILADO' ||
+      widget.person.get(CensusKeys.bajaReason).trim().toUpperCase() ==
+          'JUBILADO' ||
       widget.person.get(CensusKeys.center).trim().toUpperCase() == 'JUBILADOS';
 
   String get _estadoLabel {
@@ -154,8 +159,13 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     return _sel[CensusKeys.status] == 'BAJA' ? 'Baja del AGS' : 'Activo';
   }
 
-  List<String> get _estadoOpts =>
-      _esJubilado ? ['Jubilado'] : _yaBaja ? ['Activo', 'Baja del AGS'] : _isSmall ? ['Activo', ..._tipos.keys.where((k) => k != 'Alta en AGS Sur')] : ['Activo', ..._tipos.keys.where((k) => k != 'Fuera del AGS')];
+  List<String> get _estadoOpts => _esJubilado
+      ? ['Jubilado']
+      : _yaBaja
+      ? ['Activo', 'Baja del AGS']
+      : _isSmall
+      ? ['Activo', ..._tipos.keys.where((k) => k != 'Alta en AGS Sur')]
+      : ['Activo', ..._tipos.keys.where((k) => k != 'Fuera del AGS')];
 
   void _pickEstado(String v) {
     if (_esJubilado || v.isEmpty) return;
@@ -172,7 +182,8 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     };
     if (changes.keys.any((k) => !propias.contains(k))) {
       setState(
-        () => _error = 'Guarda primero los demás cambios y después cambia el estado.',
+        () => _error =
+            'Guarda primero los demás cambios y después cambia el estado.',
       );
       return;
     }
@@ -192,11 +203,21 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            avisos.isEmpty ? 'Estado cambiado' : 'Estado cambiado. ${avisos.join(' ')}',
+            avisos.isEmpty
+                ? 'Estado cambiado'
+                : 'Estado cambiado. ${avisos.join(' ')}',
           ),
         ),
       );
-      ref.read(censusProviderFor(censusSources.firstWhere((s) => s.sheetId != widget.source.sheetId)).notifier).loadFromGoogle();
+      ref
+          .read(
+            censusProviderFor(
+              censusSources.firstWhere(
+                (s) => s.sheetId != widget.source.sheetId,
+              ),
+            ).notifier,
+          )
+          .loadFromGoogle();
       nav.pop();
     } catch (e) {
       if (!mounted) return;
@@ -275,9 +296,15 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     });
     try {
       final avisos = await notifier.deletePerson(widget.person);
-      if (!_isSmall) ref.read(censusProviderFor(censusSources.first).notifier).loadFromGoogle();
+      if (!_isSmall) {
+        ref
+            .read(censusProviderFor(censusSources.first).notifier)
+            .loadFromGoogle();
+      }
       if (ref.read(censusProviderFor(censusSources.last)).people.isNotEmpty) {
-        ref.read(censusProviderFor(censusSources.last).notifier).loadFromGoogle();
+        ref
+            .read(censusProviderFor(censusSources.last).notifier)
+            .loadFromGoogle();
       }
       messenger.showSnackBar(
         SnackBar(
@@ -385,10 +412,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     final onlyOfficial = isCategory && official.isNotEmpty;
     final options = onlyOfficial
         ? official
-        : mergeOptions(
-            fixed ?? optionsFor(_people, key),
-            _saved[key] ?? const [],
-          );
+        : mergeOptions(fixed ?? optionsFor(_people, key), [
+            ...(_saved[key] ?? const <String>[]),
+            if (key == CensusKeys.center && !_isSmall) ...trasladosHospitales,
+          ]);
     return CensusOptionField(
       label: label,
       value: _sel[key]!,
@@ -481,14 +508,16 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                     allowNew: false,
                     onChanged: _pickEstado,
                   ),
-                  if (isBaja && widget.person.get(CensusKeys.status) == 'BAJA') _opt('Motivo de baja', CensusKeys.bajaReason),
+                  if (isBaja && widget.person.get(CensusKeys.status) == 'BAJA')
+                    _opt('Motivo de baja', CensusKeys.bajaReason),
                   if (isBaja && _yaBaja) Text('Fecha de baja: $_bajaDate'),
                   if (_tipoBaja == 'FUERA_AGS')
-                    TextField(
-                      onChanged: (t) => _bajaCentro = t,
-                      decoration: const InputDecoration(
-                        labelText: 'Centro o motivo (opcional)',
-                      ),
+                    CensusOptionField(
+                      label: 'Centro de destino (opcional)',
+                      value: _bajaCentro,
+                      options: trasladosHospitales,
+                      allowNew: true,
+                      onChanged: (v) => setState(() => _bajaCentro = v),
                     ),
                   Text(
                     'Alta: ${p.get(CensusKeys.altaDate)}\n'
