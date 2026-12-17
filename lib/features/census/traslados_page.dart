@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'census_person.dart';
 import 'census_providers.dart';
+import 'census_proxy.dart';
 import 'census_source.dart';
 import 'traslados_matcher.dart';
 
@@ -22,6 +23,65 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
   TrasladoDiag? _diag;
   bool _busy = false;
   String? _error;
+
+  List<Map<String, String>>? _drive;
+  String? _driveError;
+  bool _driveBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_loadList);
+  }
+
+  Future<void> _loadList() async {
+    setState(() {
+      _driveBusy = true;
+      _driveError = null;
+    });
+    try {
+      final l = await fetchCarpetaProxy('traslados');
+      if (mounted) setState(() => _drive = l);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _driveError = 'No se pudo leer la carpeta de Drive: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _driveBusy = false);
+    }
+  }
+
+  Future<void> _fromDrive(List<Map<String, String>> list) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final avisos = <String>[];
+    try {
+      for (final f in list) {
+        final name = f['name'] ?? '';
+        if (_files.containsKey(name)) {
+          avisos.add('$name: ya estaba cargado.');
+          continue;
+        }
+        final rows = readTraslados(
+          await fetchArchivoProxy('traslados', f['id'] ?? ''),
+        );
+        if (rows.isEmpty) {
+          avisos.add('$name: sin filas válidas.');
+          continue;
+        }
+        _files[name] = rows.length;
+        _rows.addAll(rows);
+      }
+      if (avisos.isNotEmpty) _error = avisos.join('\n');
+      if (_files.isNotEmpty) await _recalc();
+    } catch (e) {
+      _error = 'No se pudo leer el archivo: $e';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _add() async {
     setState(() {
@@ -143,6 +203,53 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
     return out;
   }
 
+  Widget _folder(ColorScheme cs) {
+    final files = _drive;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Listados de la carpeta de Drive (el más reciente arriba)',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (files != null && files.isNotEmpty)
+              TextButton(
+                onPressed: _busy ? null : () => _fromDrive(files),
+                child: const Text('Cargar todos'),
+              ),
+            IconButton(
+              tooltip: 'Actualizar lista',
+              onPressed: (_driveBusy || _busy) ? null : _loadList,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        if (_driveBusy)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        if (_driveError != null)
+          Text(_driveError!, style: TextStyle(color: cs.error)),
+        if (files != null && files.isEmpty)
+          const Text('La carpeta no tiene archivos Excel ni Google Sheets.'),
+        if (files != null)
+          for (final f in files)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.table_chart),
+              title: Text(f['name'] ?? ''),
+              subtitle: Text('${f['tipo'] ?? ''} · ${f['updated'] ?? ''}'),
+              onTap: _busy ? null : () => _fromDrive([f]),
+            ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -161,6 +268,8 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
                 'AGS Sur y Provincial. Simulación: no se modifica nada.',
               ),
               const SizedBox(height: 12),
+              _folder(cs),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   FilledButton.icon(
