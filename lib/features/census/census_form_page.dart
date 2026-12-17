@@ -50,6 +50,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     CensusKeys.service,
   };
 
+  Map<String, List<String>> _agsSaved = const {};
   late final _name = TextEditingController(text: widget.person.name);
   late final _dni = TextEditingController(text: widget.person.dni);
   late final _phone = TextEditingController(text: widget.person.phone);
@@ -71,6 +72,18 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   @override
   void initState() {
     super.initState();
+    if (!_isSmall) {
+      Future.microtask(
+        () => ref
+            .read(censusProviderFor(censusSources.first).notifier)
+            .autoLoad(),
+      );
+    }
+    if (!_isSmall) {
+      loadSavedLists(censusSources.first.sheetId).then((m) {
+        if (mounted) setState(() => _agsSaved = m);
+      });
+    }
     loadSavedLists(widget.source.sheetId).then((m) {
       if (mounted) setState(() => _saved = m);
     });
@@ -175,6 +188,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   }
 
   Future<void> _bajaDirecta(Map<String, String> changes) async {
+    if (_tipoBaja == 'ALTA_AGS' && _bajaCentro.trim().isEmpty) {
+      setState(() => _error = 'Elige el centro en el AGS Sur.');
+      return;
+    }
     const propias = {
       CensusKeys.status,
       CensusKeys.bajaReason,
@@ -428,6 +445,20 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
     );
   }
 
+  /// Centros del AGS Sur para dar de alta desde el Provincial.
+  List<String> get _agsCentros {
+    final ags = ref.watch(censusProviderFor(censusSources.first)).people;
+    const skip = {'DESEMPLEADOS', 'FUERA DEL AGS', 'JUBILADOS'};
+    return [
+      for (final v in mergeOptions([
+        ...optionsFor(ags, CensusKeys.center),
+        ...(_agsSaved[CensusKeys.center] ?? const <String>[]),
+        ...trasladosCentrosAgsSur.values,
+      ], const <String>[]))
+        if (!skip.contains(v.trim().toUpperCase())) v,
+    ];
+  }
+
   Widget _extraField() {
     final options = _extraOptions;
     return CensusMultiField(
@@ -517,6 +548,14 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                       value: _bajaCentro,
                       options: trasladosHospitales,
                       allowNew: true,
+                      onChanged: (v) => setState(() => _bajaCentro = v),
+                    ),
+                  if (_tipoBaja == 'ALTA_AGS')
+                    CensusOptionField(
+                      label: 'Centro en AGS Sur *',
+                      value: _bajaCentro,
+                      options: _agsCentros,
+                      allowNew: false,
                       onChanged: (v) => setState(() => _bajaCentro = v),
                     ),
                   Text(

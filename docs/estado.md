@@ -255,3 +255,10 @@ Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace l
 4## Actualización 16/12/2026 (traslados)
 - traslados_matcher.dart: dniWindow admite documentos enmascarados ***3336** (posición 3) y ****9533* (posición 4, pasaportes y similares). El índice busca en ambas posiciones. trasladosSkipped cuenta las filas que no se pueden leer y traslados_page.dart lo muestra como "Sin leer". analyze y test en verde. Sin compilación completa todavía.
 - Pendiente: probar la pantalla con un listado real de traslados y revisar los resultados (Coinciden, Sin leer, ambiguos) antes de aplicar ningún cambio al censo.
+## Actualización 17/12/2026 (traslados)
+- Censo: botón pequeño "Sincronizar" en la cabecera (menú con Traslados; OPEs, Acoplamientos y Otros movimientos desactivados por ahora).
+- Traslados (traslados_page.dart, traslados_matcher.dart): admite varios .xlsx a la vez, busca la cabecera en las primeras 5 filas, quita personas repetidas entre hojas, documentos enmascarados ***3336** y ****9533*, y muestra "Sin leer". Grupos contraídos. Diagnóstico provisional: DNI cruzable por censo y lista "DNI coincide pero el nombre no" (quitar al terminar). Lista "Vinculación a cambiar a FIJO" (solo simulación).
+- Probado con Grupo E, C1 y C2 GyS, A2 GyS y A1 GyS: 1.401 filas, 0 sin leer, 46 coincidencias. AGS Sur: 653 de 751 con DNI cruzable.
+- Destinos: AGS Sur = 8218 (DISPOSITIVO DE APOYO SEVILLA SUR) y 8925 (H. VALME). Resto de 8xxx = Provincial. Resto = otras provincias. traslados_destinos.dart tiene la tabla código → nombre de censo de los hospitales de Andalucía y trasladosHospitales para desplegables.
+- Ficha: en el Provincial, el desplegable de centro incluye esos hospitales; en AGS Sur, "Fuera del AGS" tiene desplegable de hospitales (se puede escribir otro).
+- Pendiente: Apps Script con acción de traslados (SIMULAR = true, copia de seguridad), aplicar con resumen de cifras, decidir qué pasa con Provincial → otra provincia, quitar el acceso antiguo a Traslados en census_page.dart (línea 98), completar DNI de las 98 personas del AGS Sur sin DNI cruzable, revisar los 103 "DNI coincide pero el nombre no".
