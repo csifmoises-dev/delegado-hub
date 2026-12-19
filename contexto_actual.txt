@@ -1,255 +1,61 @@
 
 ===== docs\estado.md =====
+Set-Location C:\Programacion\GrupoDifusion\delegado_hub
+$enc = New-Object System.Text.UTF8Encoding($false)
+if (-not (Test-Path docs\estado.md)) { Write-Host "No existe docs\estado.md, no toco nada"; return }
+Copy-Item docs\estado.md docs\estado.md.bak_simplificado -Force
+$txt = @'
 <!-- docs/estado.md -->
-# Estado (actualizado 07/12/2026)
+# Estado (simplificado 18/12/2026)
 
 ## Proyecto
-App de difusión de mensajes para delegados de CSIF (AGS Sur de Sevilla). Flutter (Windows, Android y web), Firebase en la UE, Telegram (bot en canales) y WhatsApp semiautomático. Reglas completas en CLAUDE.md.
+App de difusión para delegados de CSIF (AGS Sur de Sevilla). Flutter (Windows, Android, web), Firebase en la UE, Telegram (bot en canales) y WhatsApp semiautomático. Reglas en CLAUDE.md; ideas en ideas.md.
 
 ## Entorno
-- Windows 11, VS Code, carpeta: C:\Programacion\GrupoDifusion\delegado_hub (ejecutar siempre los comandos desde aquí).
-- Instalados: Git, Flutter, Android Studio, Visual Studio, Node.js, firebase-tools, flutterfire_cli.
-- Firebase: proyecto delegado-hub-csif (Auth correo/contraseña y Firestore en Europa). Web: https://delegado-hub-csif.web.app
-- Bot de Telegram (token fuera del código y de Git). Chat ID de pruebas en docs/ideas.md.
-- Censo: dos hojas de Google Sheets (AGS Sur = fuente maestra; General CSIF Sevilla). Credenciales en lib/core/security/google_config.dart (fuera de Git).
-- Web: el censo se lee y escribe por Apps Script "censo API" (cuenta csifagsss@gmail.com, login Firebase). Windows/Android: OAuth directo.
-- Apps Script: ALLOWED_EMAILS con csifagsss@gmail.com y csifmoises@gmail.com, nueva versión publicada.
+- Carpeta: C:\Programacion\GrupoDifusion\delegado_hub (ejecutar siempre desde aquí). Hay dos PCs; el segundo tiene Visual Studio 2026 (se borró build\windows una vez por el cambio de generador de CMake).
+- Firebase: proyecto delegado-hub-csif (Auth correo/contraseña, Firestore UE). Web: https://delegado-hub-csif.web.app
+- Censo: dos Google Sheets (AGS Sur = maestro; Provincial/General). Credenciales en lib/core/security/google_config.dart (fuera de Git). Web lee y escribe por Apps Script "censo API"; Windows/Android por OAuth directo. ALLOWED_EMAILS: csifagsss@gmail.com y csifmoises@gmail.com.
+- Apps Script (.gs): Code, Contactos, SyncAgenda, Baja, AltaGeneral, Recuperar (editados a mano en Google). Interruptores de simulación: ALTA_GENERAL_SIMULAR, RECUPERAR_SIMULAR, SIMULACRO.
+- Herramientas Python en tools\ (canales_auto, ocr_web_prueba). Carpetas de Drive: censo 1lxtzOJfqr45C61c80AcwObdlnvEpyrQG, traslados 1o01z0o_w0VloyVJipeoM6dkk1wo5d88r.
 
 ## Hecho
-- Tema y logo CSIF, login con roles Master/Delegado, Firestore con reglas.
-- Telegram: envío a canales, adjuntos múltiples, historial, Pendientes (bot) con reenvío copyMessage.
-- WhatsApp semiautomático (wa.me).
-- Censo: buscador, ficha editable con desplegables, categorías secundarias (columna CATEGORIAS SECUNDARIAS), altas, guardado en Drive, aviso de duplicados por DNI y teléfono.
-- Grupos leen del CENSO AGS Sur (ya no del CSV): criterios Ámbito, Centros, Vinculación, Categorías (principal o secundaria). O dentro de cada criterio, Y entre criterios. Solo afiliados activos.
-- Grupos automáticos: Todos, Hospitalaria, Primaria y uno por categoría. No duplica por nombre ni por criterios (auto_groups.dart). Los grupos por vinculación se crean a mano.
-- Grupo DESEMPLEADOS: 42 miembros. Los 42 de Google Contactos pasados al censo (39 altas con centro DESEMPLEADOS, vinculación DESEMPLEADO, estado ACTIVO; 3 existentes con DESEMPLEADOS añadido como categoría secundaria).
-- Grupos duplicados de enfermería y farmacia resueltos. Hoja LISTAS revisada. Categorías de desempleados completadas. sincronizar y normalización de centros revisados.
-- Test antiguo de grupos (CSV) borrado. Compilación de web, Windows y APK hecha y subida a GitHub.
+- Base: tema CSIF, login Master/Delegado (casilla "Recordar en este equipo"), Firestore con reglas.
+- Censo: buscador (también por teléfono), ficha editable, altas (también al General), avisos de duplicados, columna VALIDEZ DNI, pantalla Censo con AGS Sur / Provincial / Desafiliados.
+- Bajas: tres opciones (FIN_CONTRATO, FUERA_AGS, DESAFILIADO), recuperar desafiliados y "Eliminar definitivamente" (Baja.gs, Recuperar.gs).
+- Grupos: 106 (105 categorías SAS + Veterinario/a), secciones A1/A2/C1/C2 Sanitario y GyS, Grupo E, A4. Todos con canal de Telegram e inviteLink. PDF de grupos y de afiliados sin grupo (con columna Servicio).
+- Envío: Redactar (adjuntos, máx. 50, arrastrar y soltar), historial en una línea con más de 12 grupos, WhatsApp semiautomático, reintento solo de fallidos (sentTo).
+- Lectura de carteles: group_proposer.dart (nombre completo o sigla, más largo primero, nombres cortos, alias OCR, "ola/la" de ML Kit, ignora "carácter administrativo"). OCR: Windows 11, Android ML Kit (imagen original), web Tesseract.js en gris. Sin categoría reconocida queda a mano.
+- Pendientes App (Firestore compartido): añadir carteles (add_posters.dart), "Ver lectura", Limpiar. Menú "Difusión" con 4 botones; Ajustes = engranaje (solo Master).
+- Envío automático en código (auto_sender.dart, auto_settings.dart): cola con estados, espera configurable en avisos generales, funciona con la app abierta.
+- Token del bot: local primero y, si falta, desde Firestore settings/bot (allowBackup="false" en AndroidManifest).
+- Traslados (solo simulación): traslados_page.dart y matcher, con destinos AGS Sur 8218 y 8925.
+- Sincronizar > Censo (solo simulación): censo_sync.dart, censo_sync_page.dart y PDF con todos los listados.
 
-## Pendiente
-- El bot de Telegram pide el token en cada compilación: revisar dónde se guarda (buscar "token" en lib/). Comprobar si ocurre en web, Windows o Android.
-- Sesión Google caduca a los 7 días en modo "En pruebas"; Android necesitará otro login.
-- Probar en Android por USB (paso 28) y recibir archivos desde Compartir de WhatsApp.
-- Datos reales solo con el visto bueno del delegado de protección de datos de CSIF.
-- iOS solo vía web.
-- Duda abierta: ¿excluir de los grupos de su categoría a los desempleados? Ahora entran en los dos.
-- Seguridad: API_KEY escrita en Code.gs (clave web de Firebase, no secreta); no subir Code.gs a un repositorio público.
+## Reglas de Sincronizar > Censo (cerradas)
+- Casar por DNI o teléfono (clave máxima); nombre parecido = revisión.
+- Existentes: no se edita nada salvo DNI vacío o distinto (se pone el del archivo más reciente), teléfono vacío y centro vacío.
+- Altas: centro del AGS Sur al AGS Sur, resto al Provincial, empresa AREA SUR sin centro reconocido a revisión. JUBILADOS entran a No activos.
+- Ausentes: Provincial se quita del Provincial; AGS Sur caso a caso. En Contactos solo se pone la nota DESAFILIADO si ya existe.
+- Todo con simulación, resumen de cifras y copia de seguridad antes de escribir.
 
-## Siguiente paso
-Arreglar el token del bot. Después, paso 37: filtros combinados y listados en pantalla con exportación a PDF.
+## Pendiente (por prioridad)
+1. Sincronizar > Censo: separar ausentes (posibles desafiliados / alta posterior al 9-12), alta directa de jubilados, aviso "mismo nombre, otro DNI", formato de nombre APELLIDOS, NOMBRE, pantalla de revisión de ausentes y fase de escritura con Apps Script (necesita Scripts.txt). Leer la carpeta de Drive vía Apps Script.
+2. Traslados: acción en Apps Script (SIMULAR=true, copia), decidir Provincial → otra provincia, quitar el acceso antiguo en census_page.dart, revisar los "DNI coincide pero el nombre no", DNI de las personas sin DNI cruzable.
+3. Apps Script: publicar nueva versión (borrarFila_ por fila y nombre) y probar con persona de prueba. Comprobar que lee y escribe VALIDEZ DNI y añadirla al alta nueva.
+4. Envío automático: reglas de firestore.rules NO coinciden con lo que hace la app (pending sin update); no desplegar sin comparar con la consola. Servicio en primer plano para el APK (flutter_foreground_task), con batería en "Sin restricciones".
+5. Probar en APK (token del bot, login recordado, Varios) y en la web publicada (cartel 03.12, Urología). Primer envío real solo a un canal de pruebas.
+6. Leer PDF (pdfrx + OCR), subir _maxOcr (1500), quitar notas de diagnóstico ([Leido: ...], "Ver lectura", DNI coincide), selector de Pendientes por secciones (aparcado).
+7. Datos: sincronizarAgenda con SIMULACRO=false (261 contactos por crear), 31 afiliados sin categoría y 79 activos con categoría en blanco, 2 bajas antiguas (VIRGEN DEL ROCIO) a moverBajasAntiguas, 2 con ESTADO vacío, duplicados de MOISES en DESAFILIADOS, categorías por investigar (Bembibre, Vargas, García Martínez, Escudero Pazos).
+8. Paso 37: filtros combinados y listados con PDF (logo y colores CSIF).
+- Decisiones abiertas: personas cuya categoría no tiene grupo; excluir desempleados de su grupo de categoría; protección de datos de CSIF (datos reales, teléfonos de desafiliados); sesión Google caduca a los 7 días en "En pruebas".
 
-## Estructura de archivos
-- lib/main.dart, lib/app/ (app, auth_gate, home_page, theme)
-- lib/core/firebase/, lib/core/security/
-- lib/features/users/, contacts/, groups/ (group_model, group_members, auto_groups, group_terms, groups_repository, groups_page, group_form_page), census/, messages/, channels/
-- firebase.json y firestore.rules en la raíz
+## Seguridad
+- Datos personales solo en Sheets y agenda, nunca en Firebase. Tokens fuera de Git. API_KEY en Code.gs (clave web de Firebase, no secreta): no subir Code.gs a un repositorio público.
+'@
+[IO.File]::WriteAllText("$PWD\docs\estado.md", $txt, $enc)
+Write-Host "Listo. Copia en docs\estado.md.bak_simplificado"
+- 18/12/2026: PDF de Sincronizar censo en columnas (censo_sync_pdf.dart y censo_sync_page.dart, nuevo _tables). Copias .bak.
 
-## Cómo retomar en otra sesión
-Pega este archivo al principio de la conversación nueva junto con las reglas del rol (CLAUDE.md) y di: "Continuamos".
-Hecho paso A (canales): detector de canales de Telegram (channel_detector.dart), pantalla "Detectar canales" (link_channels_page.dart) y aviso "Falta canal" en Grupos. Todo lo hecho hasta ahora funciona.
-Nota: el modelo Group real usa areas, centers, categories y links (no criteria). Los grupos en formato antiguo no se pueden vincular hasta guardarlos de nuevo.
-Siguiente: paso B = Pendientes con solo 2 o 3 propuestas (sin listado enorme), botón "Elegir otro grupo", icono Dudas que parpadea e icono Enviados arriba a la derecha (caduca a 7 días). Archivos: telegram_inbox.dart, pending_page.dart, group_proposer.dart, repositorio nuevo de enviados, firestore.rules.
-Después: validar tabla de colectivos (A1, A2, C1, C2, Gestión y Servicios), palabras clave por grupo, reglas por tema (traslados, carrera profesional, bolsa, oposiciones), envío automático con la app abierta, canales generales TODOS y ACTIVOS.
-Abierto: Pendientes puede borrar de la cola de Telegram las actualizaciones de canal antes de que el detector las lea; token del bot que se pierde (revisar allowBackup en AndroidManifest); cuelgue al dar permisos en Android; commit de Git pendiente.
-Que en el archivo pendiente no mep onga todas las cateogrias, queiro el boton de Lanzados  o pendinets para poder mandar a la categoria q sea , pero con un desplegable no todo el lsitaod, q visualkmente queda muy feo.
-
-Ultimo comando ejcutado es este python crear_canales.py --crear --max 5 --excluir "Todos;Primaria;GESTION Y SERVICIOS COMUNES;ENFERMERA ESP.;EPIDEM. A.P.;TFA;Prueba"
-
-NEcesito crear el id canal de todos los grupos, estamos en proceso, seria el sigueinte paso.
-A.P.;TFA;Prueba"
-Grupos leídos en 'groups': 53
-Sin canal: 45
-[creado] TEC. FARMACIA -> -1005652595821
-[bot admin] TEC. FARMACIA
-[guardado en la app] TEC. FARMACIA
-[creado] TEC. DOCUMENTACION -> -1006096962080
-[bot admin] TEC. DOCUMENTACION
-[guardado en la app] TEC. DOCUMENTACION
-[creado] FEA OFTALMOLOGIA -> -1005967247459
-[bot admin] FEA OFTALMOLOGIA
-[guardado en la app] FEA OFTALMOLOGIA
-[creado] CELADOR -> -1005637723283
-[bot admin] CELADOR
-[guardado en la app] CELADOR
-[creado] PEON -> -1005997007173
-[bot admin] PEON
-[guardado en la app] PEON
-PS C:\Programacion\GrupoDifusion\delegado_hub\tools\canales_auto> 
-## PENDIENTE DE INVESTIGAR (recordar al retomar)
-- BEMBIBRE BLANCO, MARIA DEL PILAR (H. Valme, jefe de servicio, interina sustituta): categoría real desconocida. Provisional = Técnico/a Función Administrativa. Averiguar su categoría base.
-- VARGAS MUÑOZ, ENRIQUE JOSE (Dispositivo de Apoyo, "Gestión y Servicios Comunes"): categoría real desconocida.
-- GARCIA MARTINEZ, MANUEL (H. Valme) y ESCUDERO PAZOS, MARIA DOLORES (centro desconocido), ambos "MEDICO": averiguar especialidad.
-
-## Recategorizar en la ficha del censo (nombre oficial exacto)
-- Médico/a de Familia: Rodríguez Izquierdo, Cortés Moreno, Espigares Jiménez, Palomino Páez, Pavón Gómez.
-- Epidemiólogo/a de Atención Primaria: Roldán López.
-- Farmacéutico/a de Atención Primaria: Fernández López, Framiñán Torres.
-- FEA Farmacia Hospitalaria: Panadero Ruz, Jiménez Bellido, Rosales Jaren.
-- Enfermero/a Especialista Familiar y Comunitaria: Barroso Rodríguez (confirmar).
-- Técnico/a Función Administrativa: Álvarez Villa (TFA), Romero Castillo, Cobo Muñoz, Jiménez Guerrero, Bembibre Blanco (provisional).
-- Administrativo/a: Amoreti Morales.
-- FEA Obstetricia y Ginecología: Salas Álvarez (MIR).
-- Médico/a de Familia en Unidades de Urgencia Hospitalaria / Servicios de Cuidados Críticos y Urgencias (SCCU): Donoso Guisado (grupo ya creado). Después borrar FEA URGENCIAS con borrar_duplicados.py.
-- Revisar las 79 personas activas con categoría en blanco (20 son DESEMPLEADOS).
-- Sin grupo en la lista, se mantienen: veterinarios, MEDICO DCCU, jefes.
-- Canales de Telegram: crear solo cuando el grupo tenga gente (crear_canales.py --crear --solo "NOMBRE" --max 1).
-Hecho: PDF de grupos y miembros (pestaña Grupos) y PDF de afiliados sin grupo (pestaña Sin grupo), en groups_pdf.dart. Reutiliza pdf y printing.
-Abierto: crear los canales de Telegram que faltan con crear_canales.py (--crear, por tandas).
-
-Censo AGS Sur limpiado el 08-09/12/2026: 58 duplicados fusionados (se conserva la fila con DNI y las demás categorías pasan a secundarias), categorías normalizadas (Celador/a, Auxiliar Administrativo/a...), desempleados solo con centro DESEMPLEADOS y 31 categorías puestas. 20 desempleados añadidos a la hoja de Contactos.
-Pendiente: 31 afiliados sin categoría (17 de H. Valme y otros, 14 desempleados; incluye GESTION Y SERVICIOS y DESCONOCIDO), 3 con secundaria DESEMPLEADOS y centro H. VALME (BUENAVISTA, PEREZ DURAN, SALAS MORO), grupo DESEMPLEADOS a definir por Centros, revisar grupos con nombres de categoría antiguos, sincronizarAgenda aún en SIMULACRO (261 contactos por crear).
-Siguiente: sincronizarAgenda con SIMULACRO=false, después token del bot (paso 37 después).
-
-nciona:
-
-Acceso y datos: login con roles Master y Delegado, y censo (buscador, ficha editable, altas, avisos de duplicados, guardado en Drive).
-Grupos: 106 (105 categorías del SAS más Veterinario/a), con secciones A1/A2/C1/C2 Sanitario, A1/A2/C1/C2 GyS, Grupo E y Grupo A4. Se ven contraídos en Grupos y en Redactar.
-Canales: todos los grupos tienen canal de Telegram y enlace de invitación. TCAE tiene canal nuevo y Pinche ya tiene su enlace.
-Envío: Redactar con adjuntos, historial, WhatsApp semiautomático, y PDF de grupos y de afiliados sin grupo.
-Pendientes: recibe lo que llega al bot, con botón "Elegir grupo", chips por grupo y caducidad a 7 días.
-
-Pendiente: las tres tareas de abajo, y después sincronizarAgenda con SIMULACRO=false, el token del bot y el paso 37 (filtros combinados y PDF).
-
-Las tres tareas
-
-1. Interpretación del cartel. El cartel del 09.12.26 debería proponer solo 4 grupos:
-
-Epidemiólogo/a Atención Primaria
-Enfermero/a Especialista en Enfermería del Trabajo
-Enfermero/a Especialista en Enfermería de Salud Mental
-Téc. Salud Sanidad Ambiental
-
-Tu captura propone Enfermero/a y otras dos especialistas equivocadas, lo que sugiere que el código puntúa por palabras sueltas ("Enfermero/a", "Especialista"). Hay dos causas más:
-
-Los nombres que salen en la captura son los antiguos (Especialista Familiar…), así que ese móvil tiene la versión vieja.
-Los carteles no escriben igual que los grupos: "Epidemiólogo/a de Atención Primaria" y "Técnico/a de Salud en Sanidad Ambiental".
-
-La regla que te propongo: buscar nombres completos o alias, empezando por el más largo, y borrar del texto lo ya reconocido. Así "Celador/a Conductor/a" gasta esa frase y ya no puede activar "Celador/a". Vale para cualquier categoría futura que contenga a otra. No he visto group_proposer.dart, así que no puedo tocarlo todavía.
-
-2. Abrir la imagen desde Pendientes. Lo más natural es que al tocar el título ("Imagen") se abra a pantalla completa. Para eso necesito ver cómo guarda la imagen cada pendiente y de dónde saca el token del bot, que es el otro fallo abierto.
-
-3. Revisión de botones. Se hace pantalla por pantalla, empezando por functions_page.dart.
-## Actualización 11/12/2026
-- Grupos y canales cerrados: 106 grupos = 105 categorías del SAS + Veterinario/a, con nombre oficial. Todos tienen telegramChatId e inviteLink (TCAE con canal nuevo; Pinche con enlace generado con Telethon).
-- desired_groups.dart pasa a nombres oficiales (antes recreaba 14 grupos con nombres antiguos al cargar el censo). Los 14 antiguos se borran de Firestore con borrar_viejos.py. Comprobar que el total sigue en 106 tras abrir la app en cada dispositivo.
-- crear_canales.py: tabla ALIAS vaciada (copia en crear_canales.py.bak). Ya no queda nada por crear.
-- Secciones en Grupos y Redactar: A1/A2/C1/C2 Sanitario, A1/A2/C1/C2 GyS, Grupo E y Grupo A4 (Veterinario/a). Contraídas al abrir. Definidas en group_sections.dart.
-
-## Pendiente prioritario (por orden)
-1. Interpretación de carteles en Pendientes (group_proposer.dart): ver ideas.md.
-2. Abrir la imagen del pendiente al tocarla.
-3. Revisar botones y funcionalidades pantalla por pantalla (empezar por functions_page.dart).
-Después: sincronizarAgenda con SIMULACRO=false, token del bot, paso 37 (filtros y PDF).
-
-## Actualización 11/12/2026 (tarea 1)
-- Hecho: group_proposer.dart reescrito. Solo cuenta el nombre completo del grupo o su sigla (TCAE, TFA, TMFA, TMEI), el más largo primero, quitando del texto lo ya reconocido. Admite variantes de género y palabras de enlace (de, en, del...). Devuelve los grupos en el orden del cartel. Ya no mira centros ni ámbitos.
-- Pendiente de comprobar en la app: el cartel del 09.12.26 debe proponer solo 4 grupos. Los móviles con la versión vieja deben actualizarse.
-- Siguiente: tarea 2 (abrir la imagen del pendiente al tocarla), después tarea 3.
-
-
-## Resumen de sesión 11/12/2026 (para retomar en otro perfil)
-
-### Tarea 1 (propuesta de grupos en Pendientes): HECHA, falta probar en la app
-- group_proposer.dart reescrito: solo coincide el nombre completo del grupo o su sigla (tabla _aliases: TCAE, TFA, TFAD, TMFA, TMEI), el más largo primero, quitando del texto lo ya reconocido. Admite género (enfermero/a, enfermera) y palabras de enlace (de, en, del, la, y, para). Devuelve los grupos en el orden del cartel. Ya no usa centros ni ámbitos. Pasa flutter analyze.
-- pending_page.dart ya tenía _maxProposals = 8, no se tocó.
-- Comprobar: cartel del 09.12.26 debe proponer solo 4 grupos (Epidemiólogo/a Atención Primaria, Enfermero/a Especialista en Enfermería del Trabajo, Enfermero/a Especialista en Enfermería de Salud Mental, Téc. Salud Sanidad Ambiental). Los móviles con versión vieja deben actualizarse.
-- Pendientes: tarea 2 (abrir la imagen del pendiente al tocarla; necesita ver pending_repository.dart, telegram_inbox.dart, telegram_forwarder.dart, bot_token_store.dart, pubspec.yaml) y tarea 3 (revisar botones, empezando por functions_page.dart). Después: sincronizarAgenda con SIMULACRO=false, token del bot, paso 37.
-
-### Flujo de BAJA en la ficha del censo: EN CURSO
-Situación inicial: en la ficha, Estado ACTIVO/BAJA (con motivo y fecha automática). Al guardar con BAJA, el script (quitarBajas_) borraba a la persona de Contactos y de la agenda; en el AGS Sur la fila se quedaba con ESTADO=BAJA. El botón "Eliminar del censo" (borra de censo, contactos y agenda) se mantiene igual.
-Datos vistos: ambos censos ya tienen ESTADO, FECHA BAJA y MOTIVO BAJA. AGS Sur: 745 ACTIVO, 2 BAJA (motivo VIRGEN DEL ROCIO), 2 con ESTADO vacío. En el censo general la columna ESTADO está sucia (contiene categorías antiguas): no fiarse de ella.
-Decisiones del usuario (tres opciones al pulsar Baja):
-1. FIN DE CONTRATO: centro DESEMPLEADOS, vinculación en blanco, sigue activo en AGS Sur y en Contactos (notas vacías); mantiene sus categorías.
-2. FUERA DEL AGS (centro opcional): la fila pasa a la pestaña "FUERA DEL AGS" del AGS Sur; en el general se cambia CENTRO TRABAJO al centro indicado o a "FUERA DEL AGS"; en Contactos y agenda sigue con la nota "FUERA DEL AGS: <centro>" o "FUERA DEL AGS". No usar la palabra "traslado" en ningún sitio.
-3. DESAFILIADO: la fila pasa a la pestaña "DESAFILIADOS" (en AGS Sur y, por defecto, también en el general); en Contactos y agenda queda la nota "DESAFILIADO".
-Las pestañas extra no cuentan en el censo ni en los grupos (la app solo lee la primera).
-Hecho en Apps Script (a mano, no por PowerShell): doPost sustituido con la acción nueva "baja" (solo AGS Sur) y archivo nuevo Baja.gs (bajaPersona_, bajaMover_, bajaFilaGeneral_, bajaContactos_, bajaAgenda_, simularBaja). Con SIMULAR = true no escribe nada.
-Probado: simulación de FUERA_AGS con una persona de prueba, correcta (AGS Sur, general, Contactos y agenda localizados).
-Falta:
-- Simular FIN_CONTRATO y DESAFILIADO. Después, hacer copia de los dos censos en Drive y probar en real con una persona de prueba.
-- Publicar nueva versión del Apps Script.
-- App: añadir bajaPersonaProxy en census_proxy.dart (acción baja con tel, name, tipo, centro), método en el provider (hay que ver census_providers.dart) y, en census_form_page.dart, un cuadro con las tres opciones al elegir BAJA (centro opcional en FUERA DEL AGS), con confirmación y recarga del censo al terminar.
-- Decidir: mover a mano las 2 bajas antiguas (VIRGEN DEL ROCIO) a la pestaña FUERA DEL AGS y recuperar sus contactos; revisar las 2 personas con ESTADO vacío; consultar con protección de datos de CSIF si se conserva el teléfono de los desafiliados en la agenda.
-
-## Actualización 11/12/2026 (bajas, desafiliados y pantalla Censo)
-- Baja desde la ficha: Estado BAJA + Guardar abre un cuadro con tres opciones. FIN_CONTRATO (centro DESEMPLEADOS, vinculación vacía, sigue activo), FUERA_AGS (fila a la pestaña FUERA DEL AGS del AGS Sur; en el general cambia el centro; en Contactos y agenda queda con la nota "FUERA DEL AGS: centro") y DESAFILIADO (fila a la pestaña DESAFILIADOS en AGS Sur y general; nota DESAFILIADO). Apps Script: Baja.gs, acción baja.
-- Alta nueva: también se añade al general (AltaGeneral.gs, interruptor ALTA_GENERAL_SIMULAR). ESTADO queda vacío en el general. Eliminar del censo NO borra del general.
-- Recuperar desafiliado: Recuperar.gs (acciones readDesaf y recuperar, interruptor RECUPERAR_SIMULAR). Vuelve siempre al general; al AGS Sur solo si el centro está en las listas del AGS Sur (excluidos DESEMPLEADOS y FUERA DEL AGS). El centro se puede cambiar antes de confirmar. En Contactos y agenda se quita la nota DESAFILIADO: área = vinculación; fuera del área = "FUERA DEL AGS: centro". Si ya existe de nuevo por DNI o teléfono, no recupera.
-- App: pantalla Censo con tres botones (AGS Sur, Provincial, Desafiliados) y buscador general (3 letras mínimo, carga al empezar a escribir, resultados agrupados). Desafiliados en solo lectura con ficha y botón Recuperar (census_desaf.dart, census_desaf_page.dart, census_desaf_detail_page.dart, census_hub_page.dart). Buscador compacto y filtros en dos filas.
-- Corrección en Baja.gs: en FUERA_AGS se pasa el centro (ctr) a Contactos para no dejar DESEMPLEADOS.
-- Pendiente de probar: baja real con persona de prueba, recuperar en simulación y después en real (RECUPERAR_SIMULAR=false, copia de los dos censos y nueva versión del script). Decidir: las 2 bajas antiguas (VIRGEN DEL ROCIO) a la pestaña FUERA DEL AGS; las 2 personas con ESTADO vacío; protección de datos y teléfonos de desafiliados.
-- Sigue: tarea 2 (abrir imagen del pendiente), tarea 3 (botones), sincronizarAgenda, token del bot, paso 37.
-- Censo: botón 'Eliminar definitivamente' con confirmación en Activos, No activos y Desafiliados; envía eliminarTodo (borra de AGS Sur, General, DESAFILIADOS, contactos y agenda). Estado en ficha: 'Baja del AGS'. Pendiente: Desafiliado debe borrar del General, textos del diálogo de baja, quitar pestañas FUERA DEL AGS y DESAFILIADOS del General.
-
-- Censo: botón 'Eliminar definitivamente' con confirmación en Activos, No activos y Desafiliados; envía eliminarTodo (borra de AGS Sur, General, DESAFILIADOS, contactos y agenda). Estado en ficha: 'Baja del AGS'. Pendiente: Desafiliado debe borrar del General, textos del diálogo de baja, quitar pestañas FUERA DEL AGS y DESAFILIADOS del General.
-
-- Limpieza hecha: eliminadas pestaña FUERA DEL AGS (AGS Sur) y DESAFILIADOS (General). GAEL pasó al General con centro JEREZ. Hay duplicados de MOISES en DESAFILIADOS del AGS Sur (pendiente). Pendiente: moverBajasAntiguas (2 de VIRGEN DEL ROCIO).
-
-- Buscador del censo: ahora busca también por teléfono (matchesQuery en census_search.dart; últimos 9 dígitos, parcial desde 4 dígitos). Textos de ayuda actualizados.
-
-## Actualizacion 13/12/2026
-- Fase A (group_proposer.dart reescrito, test\group_proposer_test.dart): hecha, pendiente de visto bueno. proposeGroups solo devuelve grupos si la propuesta es segura. Siguiente: fase B (chips y boton Enviar en Pendientes, OCR tambien para lo que llega por el bot, subir limite de OCR).
-
-## Actualizacion 13/12/2026 (2)
-- Sin canal general TODOS: el aviso general (permisos, bolsa, VIH, carrera profesional, csif informa) se propone a todas las categorias con canal, sin repetir canal; traslados/concurso/OPE sin categorias no proponen nada.
-- Pendientes: campo sentTo en Firestore, al reintentar solo se envia a los grupos que faltan; los grupos sin canal no cuentan como fallo.
-- Historial: con mas de 12 grupos una sola linea (Enviado a X de Y grupos) mas los fallidos.
-- Pendiente de decidir: personas cuya categoria no tiene grupo.
-
-## Actualizacion 13/12/2026 (3)
-- OCR de Windows 11 integrado (ocr_mlkit.dart, via powershell.exe con script temporal; sin paquetes nuevos). Android sigue con ML Kit; web sin OCR. Nueva funcion readImageBytes en ocr_reader.
-- Redactar: al adjuntar JPG/PNG lee el cartel, usa group_proposer y marca grupos solo si la propuesta es segura. Boton Proponer grupos, nota con lo propuesto o lo no reconocido, confirmacion con mas de 12 grupos e historial en una linea.
-- Pendiente: usar el OCR tambien en Pendientes para lo que llega por el bot (descargar el archivo y leerlo en Windows), abrir imagen del pendiente, revisar botones.
-
-## Actualizacion 13/12/2026 (resumen de sesion)
-- Aviso general sin canal TODOS: va a todas las categorias con canal (sin repetir), con confirmacion ("Aviso general a N canales"), reintento solo de fallidos (campo sentTo en Firestore) e historial en una linea (mas de 12 grupos).
-- group_proposer: si el cartel nombra una categoria reconocida, se propone aunque queden palabras sin reconocer (van en la nota "Sin reconocer"). Sin categoria reconocida, queda a mano. Test ajustado.
-- OCR: Windows 11 integrado (ocr_mlkit.dart, powershell.exe con script temporal, readImageBytes), Android ML Kit, web sin OCR. lastOcrError para depurar.
-- Redactar: lee cada adjunto por separado (nota por cartel), envia junto a la suma de grupos. Boton Proponer grupos, vista previa ampliable, Marcar todos / Quitar todos por seccion. Pendiente quitar la nota de depuracion [Leido: ...].
-- Menu: "Funciones" pasa a "Difusion" con 4 botones (Pendientes App, Redactar, Historial, Grupos). Ajustes = engranaje arriba a la derecha (solo Master). Importar contactos quitado del menu (import_page.dart se conserva). Funciones habilitado para csifmoises@gmail.com y csifagsss@gmail.com.
-- Pendientes App: add_posters.dart (icono foto con "+": elige JPG/PNG/PDF, OCR del dispositivo, sube al canal almacen, guarda en Firestore solo referencia, file_id y texto leido). Escoba = Limpiar (seleccionar todo, borrar). "Ver lectura" por cartel (tipo, seguro, nota, grupos, texto leido; es diagnostico).
-- La Bandeja por carpeta (tray_page, folder_scanner) NO se ha creado: se sustituyo por Pendientes compartido en Firestore.
-- Probado en Windows con 4 carteles: lee bien. Pendiente probar APK y web.
-- Web: sin OCR, los carteles anadidos desde la web entran sin texto y quedan sin propuesta.
-- Pendiente: afinar Urologia y "Administrativo" que se cuela por el texto legal; probar APK; primer envio real solo a un canal de pruebas; quitar diagnosticos; decidir personas cuya categoria no tiene grupo; leer PDF; que la web lea el cartel en el primer dispositivo con OCR; vigilar carpeta en Windows; nivel B (envio automatico solo en lo claro); login csifagsss@gmail.com (comprobar en Firebase Authentication).
-
-## Actualizacion 14/12/2026
-- Prueba OCR web (tools\ocr_web_prueba, comparar.ps1): variante elegida para la web = GRIS (12 de 13 carteles igual que Windows; orig falla en 3 porque pierde los titulos en recuadro de color; combo e inv no aportan).
-- Cartel 03.12 (Bolsa A1 y A2 sanitarios): en gris se leia "A!" y el proposer proponia solo A2 Sanitario (10 grupos) como seguro. Corregido en group_proposer.dart: alias OCR (a/al/ai + "y A2/C1/C2" = A1) y colectivo con nivel colgando = no seguro. Tests nuevos.
-- Orig no se usa en la web: sin el texto rosa caeria en aviso general (106).
-- Pendiente: integrar OCR web (gris) en la app, leer PDF, probar APK.
-## Actualizacion 14/12/2026
-- Prueba OCR web (tools\ocr_web_prueba, comparar.ps1): variante elegida para la web = GRIS (12 de 13 carteles igual que Windows; orig falla en 3 porque pierde los titulos en recuadro de color; inv y combo no aportan).
-- Cartel 03.12 (Bolsa A1 y A2 sanitarios): la web leia "A!" y el proposer proponia solo A2 Sanitario (10 grupos) como seguro. Corregido en group_proposer.dart: alias OCR (a/al/ai + "y A2/C1/C2" = A1) y colectivo con nivel colgando = no seguro. Dos tests nuevos, 15 en verde, analyze limpio.
-- Orig no se usa en la web: sin el texto rosa caeria en aviso general (106 grupos).
-- Pendiente: integrar el OCR web (gris) en la app, leer PDF, probar APK.
-
-## Actualizacion 14/12/2026 (2)
-- OCR web integrado: Tesseract.js con lectura en gris. Archivos: web/ocr/ (lib, lang, ocr_web.js), lib/features/inbox/ocr_web.dart, ocr_reader.dart (export condicional js_interop) y script en web/index.html. readImageBytes ya lee en web, asi que Redactar y Pendientes App funcionan igual que en Windows.
-- Limite de texto OCR sigue en 1500 caracteres (_maxOcr en add_posters.dart).
-- Pendiente: probar en la web publicada (cartel 03.12, Urologia), leer PDF, probar APK.
-
-## Actualizacion 14/12/2026 (2)
-- Prueba OCR Android (laboratorio, 11 carteles, variantes orig / gris / gris sin ampliar): ML Kit lee bien los titulos en recuadro con la imagen original. El gris ampliado empeora (ŞIF, activVo, LISTAD0). Decision: Android sigue con orig, sin preprocesar.
-- ML Kit lee "/a" como "la" (Tecnicola, Epidemiologola, Enfermerola, Monitorla). group_proposer.dart admite "ola" y "la" en las palabras con barra. Tests nuevos con texto real del movil.
-- readImageBytes usa Platform.pathSeparator (antes dejaba archivos sueltos en la cache de Android).
-- lib/main_ocr_lab.dart: APK de laboratorio (flutter build apk -t lib/main_ocr_lab.dart). No forma parte de la app.
-- Pendiente: token del bot en el APK (se pierde), probar Varios en el APK, leer PDF, integrar OCR web en la app.
-
-15/12: envío automático en código, pendiente de reglas de Firestore. Cola con estados en pending (autoState: programado, enviando, duda, error, cancelado), auto_sender.dart y auto_settings.dart, interruptor en Ajustes (documento settings/app).
-Redactar: límite de 50 y arrastrar y soltar con desktop_drop. Con el mensaje vacío envía en automático. Lo dudoso o fallido queda en Pendientes, con nota.
-Avisos generales (más de 12 canales): espera configurable (0, 1, 5, 10 o 30 min) con "Cancelar envío". Ritmo de 1,5 s por canal. Funciona con la app abierta y se retoma al reabrir.
-Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace la app (pending sin update). No desplegar sin comparar con las de la consola.
-15/12: decidido que el envío automático en el APK en segundo plano se haga con servicio en primer plano (flutter_foreground_task), sin coste. Solo activo mientras haya envíos programados o en curso. Pendiente: volcado de la configuración de Android, bloque y prueba en el móvil, con la batería en "Sin restricciones".
-## Actualizacion 15/12/2026 (columna Servicio en PDF)
-- Todos los listados PDF llevan ahora la columna Servicio: census_pdf.dart (Censo, entre Centro y Estado) y groups_pdf.dart (PDF de Grupos y de Sin grupo, tras Centro). Pendiente de probar en Windows.
-## Actualizacion 15/12/2026 (nombres cortos en el lector)
-- group_proposer.dart: tabla _extra con nombres cortos para ~60 grupos (copia en .bak3), variantes automaticas (FEA sin "FEA"; Tecnico/a Especialista X como "Tecnico/a X" y "Tecnico/a Superior X") y funcion _phrasesFor. Test nuevo test\group_aliases_test.dart. Pendiente: probar con JPG reales; despues leer PDF (pdfrx + OCR). Sigue pendiente subir _maxOcr (1500).
-
-## Actualizacion 16/12/2026 (Administrativo y texto legal)
-- group_proposer.dart (_prep): se borra "caracter/naturaleza/indole + administrativo/a" antes de reconocer categorias, para que "con caracter administrativo" no active Administrativo/a. Test nuevo: test\group_admin_test.dart (24 tests en verde, analyze limpio). Copia en group_proposer.dart.bak4.
-- Pendiente de probar con un cartel real (campo Leido de "Ver lectura").
-- Aparcado: selector de Pendientes por secciones (A1, A2...), el bloque no se llegó a aplicar. Sin compilar todavía.
 
 ===== docs\ideas.md =====
 <!-- docs/ideas.md -->
@@ -296,6 +102,13 @@ Aviso: las reglas de firestore.rules del proyecto no coinciden con lo que hace l
 - PDF: leer texto directo o rasterizar con printing y pasar por OCR (pendiente).
 - Web con OCR: descargar el cartel por file_id y leerlo en el primer dispositivo con OCR (pendiente).
 - Boton "He olvidado mi contrasena" en el login sigue pendiente.
+## Sincronizar traslados (16/12/2026, en diseño)
+- Botón "+" arriba a la derecha en Censo AGS Sur. Se adjunta un Excel de traslados por grupo profesional (una pestaña por categoría; columnas DNI parcial ***1234**, APELLIDOS, NOMBRE y DESTINO ADJUDICADO con código de 4 cifras).
+- Coincidencia: nombre normalizado parecido Y 4 dígitos centrales iguales; si falla uno, no cuenta. Se aplica todo, sin atender denegadas ni condicionadas.
+- AGS Sur a otro centro de Sevilla: sale del AGS Sur y cambia el centro en el provincial. Provincial a AGS Sur: alta. Provincial a otra provincia: desaparece del provincial. Mismo centro: se ignora.
+- Hace falta tabla código de destino a centro de nuestro censo (8925 = H. VALME, 8218 = Dispositivo Apoyo Sevilla Sur; los de Sevilla empiezan por 8).
+- Siempre simulación, copia previa y confirmación antes de aplicar.
+- Aparcado: personas que no están en ningún censo y vienen a Valme (sin certeza, no se guardan datos).
 
 ===== lib (archivo, bytes, ultima modificacion) =====
 lib\app\app.dart  (681 B)  2026-12-09 12:36
@@ -310,39 +123,60 @@ lib\app\theme\csif_logo.dart  (433 B)  2026-12-03 14:28
 lib\core\firebase\firebase_init.dart  (331 B)  2026-12-02 06:25
 lib\core\firebase\firebase_options.dart  (2.606 B)  2026-12-04 08:01
 lib\core\security\google_config.dart  (377 B)  2026-12-03 14:12
+lib\features\census\censo_sync.dart  (12.176 B)  2026-12-18 19:06
+lib\features\census\censo_sync.dart.bak2  (7.915 B)  2026-12-17 11:29
+lib\features\census\censo_sync.dart.bak3  (9.305 B)  2026-12-18 11:32
+lib\features\census\censo_sync_page.dart  (14.199 B)  2026-12-18 19:34
+lib\features\census\censo_sync_page.dart.bak  (11.044 B)  2026-12-18 19:16
+lib\features\census\censo_sync_page.dart.bak_b1  (9.493 B)  2026-12-18 19:03
+lib\features\census\censo_sync_page.dart.bak_carpeta  (6.411 B)  2026-12-17 11:29
+lib\features\census\censo_sync_page.dart.bak_datos  (9.822 B)  2026-12-18 19:06
+lib\features\census\censo_sync_page.dart.bak_pdf  (8.898 B)  2026-12-17 11:44
+lib\features\census\censo_sync_page.dart.bak_titulos  (10.392 B)  2026-12-18 19:15
+lib\features\census\censo_sync_pdf.dart  (3.149 B)  2026-12-18 19:34
+lib\features\census\censo_sync_pdf.dart.bak  (2.540 B)  2026-12-18 19:03
 lib\features\census\census_config.dart  (409 B)  2026-12-02 19:50
+lib\features\census\census_date_input.dart  (1.462 B)  2026-12-17 11:32
 lib\features\census\census_desaf.dart  (632 B)  2026-12-11 13:10
-lib\features\census\census_desaf_detail_page.dart  (7.830 B)  2026-12-12 09:05
-lib\features\census\census_desaf_detail_page.dart.bak  (5.943 B)  2026-12-11 13:14
+lib\features\census\census_desaf_detail_page.dart  (7.873 B)  2026-12-17 11:32
+lib\features\census\census_desaf_detail_page.dart.bak  (7.830 B)  2026-12-12 09:05
 lib\features\census\census_desaf_page.dart  (4.133 B)  2026-12-12 10:28
 lib\features\census\census_desaf_page.dart.bak  (4.133 B)  2026-12-11 13:14
 lib\features\census\census_filter_bar.dart  (6.299 B)  2026-12-11 13:21
 lib\features\census\census_filter_bar.dart.bak  (6.387 B)  2026-12-06 14:12
 lib\features\census\census_filters.dart  (1.065 B)  2026-12-12 10:28
 lib\features\census\census_filters.dart.bak  (1.119 B)  2026-12-11 16:37
-lib\features\census\census_form_page.dart  (16.842 B)  2026-12-12 22:20
-lib\features\census\census_form_page.dart.bak  (16.480 B)  2026-12-12 20:42
+lib\features\census\census_form_page.dart  (19.819 B)  2026-12-17 11:32
+lib\features\census\census_form_page.dart.bak  (18.740 B)  2026-12-17 08:50
+lib\features\census\census_form_page.dart.bak10  (18.452 B)  2026-12-17 08:14
+lib\features\census\census_form_page.dart.bak11  (18.476 B)  2026-12-17 08:22
 lib\features\census\census_form_page.dart.bak4  (19.645 B)  2026-12-12 20:27
 lib\features\census\census_form_page.dart.bak5  (19.645 B)  2026-12-12 20:27
 lib\features\census\census_form_page.dart.bak6  (19.948 B)  2026-12-12 20:40
+lib\features\census\census_form_page.dart.bak7  (16.842 B)  2026-12-12 22:20
+lib\features\census\census_form_page.dart.bak8  (17.318 B)  2026-12-17 06:31
+lib\features\census\census_form_page.dart.bak9  (17.328 B)  2026-12-17 06:34
 lib\features\census\census_form_widgets.dart  (7.428 B)  2026-12-09 14:02
 lib\features\census\census_google.dart  (3.308 B)  2026-12-08 14:41
-lib\features\census\census_hub_page.dart  (8.687 B)  2026-12-12 10:28
-lib\features\census\census_hub_page.dart.bak  (8.676 B)  2026-12-11 13:10
+lib\features\census\census_hub_page.dart  (10.392 B)  2026-12-17 11:29
+lib\features\census\census_hub_page.dart.bak  (10.114 B)  2026-12-16 18:12
+lib\features\census\census_hub_page.dart.bak2  (8.687 B)  2026-12-12 10:28
 lib\features\census\census_lists.dart  (692 B)  2026-12-06 12:22
 lib\features\census\census_multi_field.dart  (6.391 B)  2026-12-07 09:03
 lib\features\census\census_new_page.dart  (7.860 B)  2026-12-10 12:37
 lib\features\census\census_official.dart  (4.236 B)  2026-12-10 08:48
 lib\features\census\census_options.dart  (329 B)  2026-12-03 12:21
-lib\features\census\census_page.dart  (8.936 B)  2026-12-12 22:20
-lib\features\census\census_page.dart.bak  (8.913 B)  2026-12-12 10:28
+lib\features\census\census_page.dart  (9.112 B)  2026-12-17 10:48
+lib\features\census\census_page.dart.bak  (9.277 B)  2026-12-16 14:25
 lib\features\census\census_pdf.dart  (2.471 B)  2026-12-15 18:21
 lib\features\census\census_pdf.dart.bak  (2.533 B)  2026-12-15 18:13
-lib\features\census\census_person.dart  (2.095 B)  2026-12-07 08:44
+lib\features\census\census_person.dart  (2.137 B)  2026-12-17 11:32
+lib\features\census\census_person.dart.bak  (2.095 B)  2026-12-07 08:44
 lib\features\census\census_providers.dart  (3.301 B)  2026-12-12 09:05
 lib\features\census\census_providers.dart.bak  (3.288 B)  2026-12-11 13:06
-lib\features\census\census_proxy.dart  (5.637 B)  2026-12-12 09:05
+lib\features\census\census_proxy.dart  (6.412 B)  2026-12-17 11:44
 lib\features\census\census_proxy.dart.bak  (5.601 B)  2026-12-11 13:06
+lib\features\census\census_proxy.dart.bak_carpeta  (5.637 B)  2026-12-12 09:05
 lib\features\census\census_quick_actions.dart  (2.194 B)  2026-12-05 07:57
 lib\features\census\census_reader.dart  (1.308 B)  2026-12-03 12:16
 lib\features\census\census_refresher.dart  (1.684 B)  2026-12-04 13:57
@@ -360,6 +194,27 @@ lib\features\census\new_person_page.dart  (5.528 B)  2026-12-10 08:50
 lib\features\census\new_person_page.dart.bak  (5.406 B)  2026-12-06 10:26
 lib\features\census\pdf_output.dart  (1.543 B)  2026-12-15 18:21
 lib\features\census\sheets_auth.dart  (1.831 B)  2026-12-08 15:38
+lib\features\census\traslados_destinos.dart  (2.274 B)  2026-12-17 06:33
+lib\features\census\traslados_destinos.dart.bak2  (447 B)  2026-12-16 14:25
+lib\features\census\traslados_destinos.dart.bak3  (2.246 B)  2026-12-17 06:31
+lib\features\census\traslados_destinos.dart.bak4  (2.270 B)  2026-12-17 06:33
+lib\features\census\traslados_matcher.dart  (9.159 B)  2026-12-16 19:09
+lib\features\census\traslados_matcher.dart.bak  (6.204 B)  2026-12-16 14:25
+lib\features\census\traslados_matcher.dart.bak2  (7.085 B)  2026-12-16 17:55
+lib\features\census\traslados_matcher.dart.bak3  (7.111 B)  2026-12-16 17:58
+lib\features\census\traslados_matcher.dart.bak4  (7.117 B)  2026-12-16 17:59
+lib\features\census\traslados_matcher.dart.bak5  (8.539 B)  2026-12-16 18:17
+lib\features\census\traslados_matcher.dart.bak6  (8.697 B)  2026-12-16 18:21
+lib\features\census\traslados_page.dart  (10.632 B)  2026-12-17 12:40
+lib\features\census\traslados_page.dart.bak  (5.634 B)  2026-12-16 14:25
+lib\features\census\traslados_page.dart.bak2  (6.724 B)  2026-12-16 14:40
+lib\features\census\traslados_page.dart.bak3  (5.427 B)  2026-12-16 14:45
+lib\features\census\traslados_page.dart.bak4  (5.484 B)  2026-12-16 17:55
+lib\features\census\traslados_page.dart.bak5  (6.391 B)  2026-12-16 18:17
+lib\features\census\traslados_page.dart.bak6  (7.277 B)  2026-12-16 18:21
+lib\features\census\traslados_page.dart.bak7  (7.459 B)  2026-12-16 19:09
+lib\features\census\traslados_page.dart.bak8  (7.430 B)  2026-12-16 19:11
+lib\features\census\traslados_page.dart.bak9  (7.410 B)  2026-12-16 19:19
 lib\features\channels\channel_detector.dart  (1.272 B)  2026-12-07 15:29
 lib\features\channels\channel_sender.dart  (1.129 B)  2026-12-15 07:29
 lib\features\channels\channel_sender.dart.bak  (819 B)  2026-12-02 11:42
@@ -441,44 +296,183 @@ lib\features\messages\history_page.dart.bak  (1.735 B)  2026-12-03 14:28
 lib\features\messages\history_repository.dart  (3.131 B)  2026-12-15 07:29
 lib\features\messages\history_repository.dart.bak  (1.726 B)  2026-12-02 11:36
 lib\features\messages\telegram_image.dart  (4.624 B)  2026-12-15 07:29
-lib\features\settings\bot_token_store.dart  (776 B)  2026-12-03 18:58
-lib\features\settings\settings_page.dart  (6.285 B)  2026-12-15 07:48
+lib\features\settings\bot_token_store.dart  (1.925 B)  2026-12-18 08:18
+lib\features\settings\bot_token_store.dart.bak  (776 B)  2026-12-03 18:58
+lib\features\settings\settings_page.dart  (6.470 B)  2026-12-18 08:18
 lib\features\settings\settings_page.dart.bak  (4.179 B)  2026-12-07 12:37
+lib\features\settings\settings_page.dart.bak2  (6.285 B)  2026-12-15 07:48
 lib\features\users\app_user.dart  (304 B)  2026-12-02 07:55
 lib\features\users\auth_providers.dart  (611 B)  2026-12-02 07:55
-lib\features\users\auth_repository.dart  (965 B)  2026-12-02 07:55
-lib\features\users\login_page.dart  (3.381 B)  2026-12-03 14:28
+lib\features\users\auth_repository.dart  (1.059 B)  2026-12-18 08:02
+lib\features\users\auth_repository.dart.bak  (965 B)  2026-12-02 07:55
+lib\features\users\login_page.dart  (4.951 B)  2026-12-18 08:02
+lib\features\users\login_page.dart.bak  (3.381 B)  2026-12-03 14:28
+lib\features\users\saved_login_store.dart  (1.763 B)  2026-12-18 08:02
 lib\features\users\user_role.dart  (236 B)  2026-12-02 07:55
 lib\main.dart  (687 B)  2026-12-06 12:34
 lib\main_ocr_lab.dart  (5.166 B)  2026-12-14 16:40
 lib\main_ocr_lab.dart.bak  (5.212 B)  2026-12-14 16:39
 
 ===== git status =====
- M .firebase/hosting.YnVpbGRcd2Vi.cache
  M android/app/src/main/AndroidManifest.xml
+ D codigo_censo2.txt
+ D codigo_ficha.txt
+ D codigos_destino.txt
  M contexto_actual.txt
- D contexto_ocr.txt
- D docs/contexto_baja.txt
- D docs/contexto_carteles.txt
- D docs/contexto_censo.txt
- D docs/contexto_estado.txt
- D docs/contexto_extra.txt
+ D contexto_drive.txt
+ D contexto_drive2.txt
+ D contexto_traslados.txt
  M docs/estado.md
- M lib/features/census/census_pdf.dart
- M lib/features/groups/groups_pdf.dart
- M lib/features/inbox/group_proposer.dart
-?? android/app/src/main/AndroidManifest.xml.bak2
-?? lib/features/census/census_pdf.dart.bak
-?? lib/features/census/pdf_output.dart
-?? lib/features/groups/groups_pdf.dart.bak
-?? lib/features/inbox/group_proposer.dart.bak3
-?? lib/features/inbox/group_proposer.dart.bak4
-?? test/group_admin_test.dart
-?? test/group_aliases_test.dart
-?? volcado_tarea1.txt
-?? volcado_tarea2.txt
+ M lib/features/census/censo_sync.dart
+ M lib/features/census/censo_sync_page.dart
+ M lib/features/settings/bot_token_store.dart
+ M lib/features/settings/settings_page.dart
+ M lib/features/users/auth_repository.dart
+ M lib/features/users/login_page.dart
+ D volcado_censo.txt
+ D volcado_tarea1.txt
+ D volcado_tarea2.txt
+ D volcado_traslados.txt
+ D volcado_validez.txt
+?? android/app/src/main/AndroidManifest.xml.bak3
+?? android/build/
+?? busqueda_sync.txt
+?? lib/features/census/censo_sync.dart.bak2
+?? lib/features/census/censo_sync.dart.bak3
+?? lib/features/census/censo_sync_page.dart.bak
+?? lib/features/census/censo_sync_page.dart.bak_b1
+?? lib/features/census/censo_sync_page.dart.bak_datos
+?? lib/features/census/censo_sync_page.dart.bak_pdf
+?? lib/features/census/censo_sync_page.dart.bak_titulos
+?? lib/features/census/censo_sync_pdf.dart
+?? lib/features/census/censo_sync_pdf.dart.bak
+?? lib/features/settings/bot_token_store.dart.bak
+?? lib/features/settings/settings_page.dart.bak2
+?? lib/features/users/auth_repository.dart.bak
+?? lib/features/users/login_page.dart.bak
+?? lib/features/users/saved_login_store.dart
+?? test/censo_sync_block1_test.dart
+?? test/censo_sync_phone_test.dart
 
 ===== git log (ultimos 8 con archivos) =====
+8c5a44d 2026-12-17 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache         |  30 +--
+ contexto_drive.txt                           | 349 +++++++++++++++++++++++++++
+ contexto_drive2.txt                          | 332 +++++++++++++++++++++++++
+ lib/features/census/traslados_page.dart      | 109 +++++++++
+ lib/features/census/traslados_page.dart.bak9 | 226 +++++++++++++++++
+ 5 files changed, 1031 insertions(+), 15 deletions(-)
+
+ebcba6a 2026-12-17 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache |   24 +-
+ volcado_validez.txt                  | 1310 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 1322 insertions(+), 12 deletions(-)
+
+cc61163 2026-12-17 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache | 30 +++++++++++++++---------------
+ 1 file changed, 15 insertions(+), 15 deletions(-)
+
+caf0df7 2026-12-17 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache               |   30 +-
+ codigo_censo.txt                                   | 1013 ++++++++++++++++++++
+ codigo_censo2.txt                                  |  476 +++++++++
+ codigo_ficha.txt                                   |  995 +++++++++++++++++++
+ docs/estado.md                                     |   25 +-
+ lib/features/census/censo_sync.dart                |  282 ++++++
+ lib/features/census/censo_sync_page.dart           |  269 ++++++
+ .../census/censo_sync_page.dart.bak_carpeta        |  183 ++++
+ lib/features/census/census_date_input.dart         |   43 +
+ lib/features/census/census_desaf_detail_page.dart  |    7 +-
+ .../census/census_desaf_detail_page.dart.bak       |   59 ++
+ lib/features/census/census_form_page.dart          |   31 +
+ lib/features/census/census_form_page.dart.bak      |  107 ++-
+ lib/features/census/census_hub_page.dart           |    8 +-
+ lib/features/census/census_hub_page.dart.bak       |   73 +-
+ lib/features/census/census_page.dart               |   52 +-
+ lib/features/census/census_page.dart.bak           |    9 +
+ lib/features/census/census_person.dart             |    3 +-
+ lib/features/census/census_person.dart.bak         |   60 ++
+ lib/features/census/census_proxy.dart              |   36 +-
+ lib/features/census/census_proxy.dart.bak_carpeta  |  194 ++++
+ test/censo_sync_test.dart                          |   76 ++
+ test/census_date_input_test.dart                   |   29 +
+ test/census_date_input_test.dart.bak               |   30 +
+ 24 files changed, 4006 insertions(+), 84 deletions(-)
+
+76c68d4 2026-12-17 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache            |  30 +-
+ docs/estado.md                                  |   9 +-
+ lib/features/census/census_form_page.dart       |  39 ++
+ lib/features/census/census_form_page.dart.bak10 | 588 +++++++++++++++++++++++
+ lib/features/census/census_form_page.dart.bak11 | 592 ++++++++++++++++++++++++
+ lib/features/census/census_form_page.dart.bak9  | 560 ++++++++++++++++++++++
+ 6 files changed, 1802 insertions(+), 16 deletions(-)
+
+f0f12e5 2026-12-17 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache             |  30 +-
+ codigos_destino.txt                              |  33 ++
+ lib/features/census/census_form_page.dart        |  67 ++-
+ lib/features/census/census_form_page.dart.bak7   | 531 +++++++++++++++++++++
+ lib/features/census/census_form_page.dart.bak8   | 559 +++++++++++++++++++++++
+ lib/features/census/traslados_destinos.dart      |  58 ++-
+ lib/features/census/traslados_destinos.dart.bak2 |  11 +
+ lib/features/census/traslados_destinos.dart.bak3 |  68 +++
+ lib/features/census/traslados_destinos.dart.bak4 |  68 +++
+ 9 files changed, 1390 insertions(+), 35 deletions(-)
+
+410ae66 2026-12-16 Actualizacion
+ .firebase/hosting.YnVpbGRcd2Vi.cache              |   30 +-
+ android/app/src/main/AndroidManifest.xml          |    3 +-
+ android/app/src/main/AndroidManifest.xml.bak2     |   56 +
+ contexto_actual.txt                               |  277 ++--
+ contexto_ocr.txt                                  |  399 -----
+ docs/contexto_censo.txt => contexto_traslados.txt | 1028 ++++--------
+ docs/contexto_carteles.txt                        | 1803 ---------------------
+ docs/contexto_estado.txt                          |  900 ----------
+ docs/contexto_extra.txt                           |  376 -----
+ docs/estado.md                                    |   18 +-
+ docs/ideas.md                                     |    9 +-
+ lib/features/census/census_hub_page.dart          |   73 +-
+ lib/features/census/census_hub_page.dart.bak      |    2 +-
+ lib/features/census/census_hub_page.dart.bak2     |  286 ++++
+ lib/features/census/census_page.dart              |    9 +
+ lib/features/census/census_page.dart.bak          |    2 +-
+ lib/features/census/census_pdf.dart               |   25 +-
+ lib/features/census/census_pdf.dart.bak           |   79 +
+ lib/features/census/pdf_output.dart               |   48 +
+ lib/features/census/traslados_destinos.dart       |   11 +
+ lib/features/census/traslados_matcher.dart        |  332 ++++
+ lib/features/census/traslados_matcher.dart.bak    |  222 +++
+ lib/features/census/traslados_matcher.dart.bak2   |  252 +++
+ lib/features/census/traslados_matcher.dart.bak3   |  253 +++
+ lib/features/census/traslados_matcher.dart.bak4   |  254 +++
+ lib/features/census/traslados_matcher.dart.bak5   |  312 ++++
+ lib/features/census/traslados_matcher.dart.bak6   |  318 ++++
+ lib/features/census/traslados_page.dart           |  226 +++
+ lib/features/census/traslados_page.dart.bak       |  176 ++
+ lib/features/census/traslados_page.dart.bak2      |  212 +++
+ lib/features/census/traslados_page.dart.bak3      |  171 ++
+ lib/features/census/traslados_page.dart.bak4      |  172 ++
+ lib/features/census/traslados_page.dart.bak5      |  192 +++
+ lib/features/census/traslados_page.dart.bak6      |  222 +++
+ lib/features/census/traslados_page.dart.bak7      |  227 +++
+ lib/features/census/traslados_page.dart.bak8      |  226 +++
+ lib/features/groups/groups_pdf.dart               |   13 +-
+ lib/features/groups/groups_pdf.dart.bak           |  103 ++
+ lib/features/inbox/group_proposer.dart            |  112 +-
+ lib/features/inbox/group_proposer.dart.bak3       |  362 +++++
+ lib/features/inbox/group_proposer.dart.bak4       |  471 ++++++
+ test/group_admin_test.dart                        |   26 +
+ test/group_aliases_test.dart                      |   46 +
+ test/traslados_matcher_test.dart                  |   85 +
+ test/traslados_matcher_test.dart.bak              |   79 +
+ test/traslados_matcher_test.dart.bak2             |   79 +
+ volcado_censo.txt                                 |  511 ++++++
+ volcado_tarea1.txt                                | 1077 ++++++++++++
+ volcado_tarea2.txt                                |  730 +++++++++
+ docs/contexto_baja.txt => volcado_traslados.txt   |  471 ++++--
+ 50 files changed, 8924 insertions(+), 4442 deletions(-)
+
 2087a52 2026-12-15 Actualizacion
  .firebase/hosting.YnVpbGRcd2Vi.cache         |  30 +--
  android/app/src/main/AndroidManifest.xml     |   9 +
@@ -491,118 +485,3 @@ lib\main_ocr_lab.dart.bak  (5.212 B)  2026-12-14 16:39
  pubspec.yaml                                 |   1 +
  pubspec.yaml.bak                             |   1 +
  10 files changed, 512 insertions(+), 16 deletions(-)
-
-20def81 2026-12-15 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache           |  30 +--
- docs/estado.md                                 |   7 +-
- firestore.rules                                |   9 +-
- firestore.rules.bak                            |  53 +++++
- lib/app/home_page.dart                         |  17 +-
- lib/app/home_page.dart.bak                     |   2 +-
- lib/features/inbox/add_posters.dart            |  38 +++-
- lib/features/inbox/add_posters.dart.bak        |   1 -
- lib/features/inbox/auto_sender.dart            | 287 +++++++++++++++++++++++++
- lib/features/inbox/auto_settings.dart          |  39 ++++
- lib/features/inbox/pending_page.dart           |  79 ++++++-
- lib/features/inbox/pending_page.dart.bak       |  13 ++
- lib/features/inbox/pending_repository.dart     |  92 +++++++-
- lib/features/inbox/pending_repository.dart.bak |  19 ++
- lib/features/inbox/share_importer.dart         |  12 ++
- lib/features/inbox/share_importer.dart.bak     |  11 +
- lib/features/messages/compose_page.dart        |  79 +++++--
- lib/features/messages/compose_page.dart.bak    | 159 +++++++++++++-
- lib/features/settings/settings_page.dart       |  61 ++++++
- lib/features/settings/settings_page.dart.bak   | 146 +++++++++++++
- pubspec.lock                                   |  16 ++
- pubspec.yaml                                   |   1 +
- pubspec.yaml.bak                               |  57 +++++
- windows/flutter/generated_plugin_registrant.cc |   3 +
- windows/flutter/generated_plugins.cmake        |   1 +
- 25 files changed, 1181 insertions(+), 51 deletions(-)
-
-254f445 2026-12-15 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache              |  30 +-
- b.ToString()                                      | 339 ++++++++++++++++++++++
- iondelegado_hub                                   |  71 +++++
- lib/features/channels/channel_sender.dart         |  18 +-
- lib/features/channels/channel_sender.dart.bak     |  35 +++
- lib/features/channels/telegram_sender.dart        | 109 +++++--
- lib/features/channels/telegram_sender.dart.bak    |  86 ++++++
- lib/features/inbox/pending_page.dart              |  13 +
- lib/features/inbox/pending_page.dart.bak          |  22 ++
- lib/features/messages/compose_page.dart           | 159 +++++++++-
- lib/features/messages/compose_page.dart.bak       |   2 +-
- lib/features/messages/history_page.dart           |  97 +++++--
- lib/features/messages/history_page.dart.bak       |  55 ++++
- lib/features/messages/history_repository.dart     |  55 +++-
- lib/features/messages/history_repository.dart.bak |  62 ++++
- lib/features/messages/telegram_image.dart         | 160 ++++++++++
- 16 files changed, 1244 insertions(+), 69 deletions(-)
-
-9f392d0 2026-12-14 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache        |  30 +--
- docs/estado.md                              |  19 +-
- lib/features/inbox/group_proposer.dart      |   7 +-
- lib/features/inbox/group_proposer.dart.bak  |  12 +-
- lib/features/inbox/group_proposer.dart.bak2 | 361 ++++++++++++++++++++++++++++
- lib/main_ocr_lab.dart                       |   4 +-
- lib/main_ocr_lab.dart.bak                   | 168 +++++++++++++
- test/group_proposer_test.dart               |  35 ++-
- test/group_proposer_test.dart.bak           |  21 ++
- 9 files changed, 632 insertions(+), 25 deletions(-)
-
-38fc6b4 2026-12-14 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache |  24 +-
- contexto_actual.txt                  | 533 +++++++++++++++++++++++++++++++++++
- contexto_ocr.txt                     | 399 ++++++++++++++++++++++++++
- lib/features/inbox/ocr_mlkit.dart    |   2 +-
- lib/main_ocr_lab.dart                | 168 +++++++++++
- 5 files changed, 1113 insertions(+), 13 deletions(-)
-
-3470520 2026-12-14 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache | 66 ++++++++++++++++++------------------
- 1 file changed, 33 insertions(+), 33 deletions(-)
-
-8571c7c 2026-12-14 OCR web (Tesseract, gris)
- .firebase/hosting.YnVpbGRcd2Vi.cache              |  48 ++--
- .gitignore                                        |   6 +
- docs/estado.md                                    |   8 +-
- lib/features/inbox/group_proposer.dart            |  20 +-
- lib/features/inbox/group_proposer.dart.bak        |  16 +-
- lib/features/inbox/ocr_mlkit.dart                 |  12 +-
- lib/features/inbox/ocr_mlkit.dart.bak             |  28 ++-
- lib/features/inbox/ocr_reader.dart                |   4 +-
- lib/features/inbox/ocr_reader.dart.bak            |   2 +
- lib/features/inbox/ocr_web.dart                   |  25 ++
- test/group_proposer_test.dart                     |  21 ++
- test/group_proposer_test.dart.bak                 |  30 +++
- tools/empaquetar_windows.ps1                      |  54 +++++
- tools/ocr_web_prueba/comparar.ps1                 |  10 +
- tools/ocr_web_prueba/comparar_test.dart.txt       |  53 ++++
- tools/ocr_web_prueba/index.html                   |  73 ++++++
- tools/ocr_web_prueba/package-lock.json            | 144 +++++++++++
- tools/ocr_web_prueba/package.json                 |  20 ++
- web/index.html                                    |   1 +
- web/index.html.bak                                |  58 +++++
- web/ocr/lang/spa.traineddata.gz                   | Bin 0 -> 2100190 bytes
- web/ocr/lib/core/index.js                         |   3 +
- web/ocr/lib/core/tesseract-core-lstm.js           | 278 +++++++++++++++++++++
- web/ocr/lib/core/tesseract-core-lstm.wasm         | Bin 0 -> 2859424 bytes
- web/ocr/lib/core/tesseract-core-lstm.wasm.js      | 282 ++++++++++++++++++++++
- web/ocr/lib/core/tesseract-core-simd-lstm.js      | 278 +++++++++++++++++++++
- web/ocr/lib/core/tesseract-core-simd-lstm.wasm    | Bin 0 -> 2859709 bytes
- web/ocr/lib/core/tesseract-core-simd-lstm.wasm.js | 282 ++++++++++++++++++++++
- web/ocr/lib/core/tesseract-core-simd.js           | 277 +++++++++++++++++++++
- web/ocr/lib/core/tesseract-core-simd.wasm         | Bin 0 -> 3457317 bytes
- web/ocr/lib/core/tesseract-core-simd.wasm.js      | 281 +++++++++++++++++++++
- web/ocr/lib/core/tesseract-core.js                | 277 +++++++++++++++++++++
- web/ocr/lib/core/tesseract-core.wasm              | Bin 0 -> 3457035 bytes
- web/ocr/lib/core/tesseract-core.wasm.js           | 281 +++++++++++++++++++++
- web/ocr/lib/tesseract.min.js                      |   3 +
- web/ocr/lib/worker.min.js                         |   3 +
- web/ocr/ocr_web.js                                |  79 ++++++
- 37 files changed, 2930 insertions(+), 27 deletions(-)
-
-f69115d 2026-12-14 Actualizacion
- .firebase/hosting.YnVpbGRcd2Vi.cache | 22 +++++++++++-----------
- 1 file changed, 11 insertions(+), 11 deletions(-)

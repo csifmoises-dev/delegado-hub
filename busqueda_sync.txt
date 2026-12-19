@@ -1,0 +1,9 @@
+﻿lib\features\census\censo_sync.dart:175: /// Simulación: compara el archivo con los dos censos. No escribe nada.
+lib\features\census\censo_sync_page.dart:176: appBar: AppBar(title: const Text('Sincronizar censo')),
+lib\features\census\censo_sync_page.dart:186: 'nombre. Simulación: no se modifica nada.',
+lib\features\census\census_hub_page.dart:173: tooltip: 'Sincronizar',
+lib\features\census\census_hub_page.dart:211: Text('Sincronizar'),
+lib\features\census\census_proxy.dart:202: final json = await _call({'action': 'carpetaLista', 'carpeta': carpeta});
+lib\features\census\census_proxy.dart:213: 'action': 'carpetaArchivo',
+lib\features\census\traslados_page.dart:258: appBar: AppBar(title: const Text('Sincronizar traslados')),
+lib\features\census\traslados_page.dart:268: 'AGS Sur y Provincial. Simulación: no se modifica nada.',

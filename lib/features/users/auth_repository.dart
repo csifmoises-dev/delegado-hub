@@ -1,7 +1,9 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import 'app_user.dart';
 import 'user_role.dart';
+import 'saved_login_store.dart';
 
 class AuthRepository {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -13,7 +15,10 @@ class AuthRepository {
     return _auth.signInWithEmailAndPassword(email: email, password: password);
   }
 
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() async {
+    await SavedLoginStore().clearPassword();
+    await _auth.signOut();
+  }
 
   Future<AppUser?> loadProfile(String uid) async {
     final doc = await _db.collection('users').doc(uid).get();

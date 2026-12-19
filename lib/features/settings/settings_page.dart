@@ -73,10 +73,13 @@ class _SettingsPageState extends State<SettingsPage> {
         await _store.saveChat(_chat.text);
       }
       final back = await _store.read();
+      final cloud = await _store.saveCloud(_token.text);
       if (mounted) setState(() => _hasSaved = back.isNotEmpty);
       _toast(
         back.isNotEmpty
-            ? 'Token y canal guardados en este dispositivo'
+            ? cloud
+                  ? 'Token y canal guardados (dispositivo y nube)'
+                  : 'Token y canal guardados en este dispositivo (en la nube solo guarda el Master)'
             : 'No se pudo verificar el guardado.',
       );
     } catch (_) {

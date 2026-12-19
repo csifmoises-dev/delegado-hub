@@ -1,0 +1,282 @@
+// lib/features/census/censo_sync.dart
+import 'dart:typed_data';
+
+import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
+
+import 'census_person.dart';
+import 'traslados_matcher.dart' show nameMatch;
+
+/// Minúsculas, sin tildes ni signos, espacios simples.
+String foldCenso(String s) {
+  const from = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+  const to = 'aaaaaeeeeiiiiooooouuuunc';
+  final b = StringBuffer();
+  for (final r in s.toLowerCase().runes) {
+    final ch = String.fromCharCode(r);
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+}
+
+String _cell(dynamic v) {
+  if (v == null) return '';
+  if (v is double && v == v.truncateToDouble()) return v.toInt().toString();
+  return v.toString().trim();
+}
+
+String _dni(String s) => s.toUpperCase().replaceAll(RegExp(r'[^0-9A-Z]'), '');
+
+String _tel(String s) {
+  final base = RegExp(r'^\d+\.0+$').hasMatch(s.trim()) ? s.split('.').first : s;
+  final d = base.replaceAll(RegExp(r'\D'), '');
+  return d.length >= 9 ? d.substring(d.length - 9) : '';
+}
+
+const _noAgs = {
+  'desempleados',
+  'fuera del ags',
+  'jubilados',
+  'externos',
+  'desconocido',
+  'pte',
+};
+
+final _agsPats = <RegExp>[
+  RegExp(r'valme'),
+  RegExp(r'tomillar'),
+  RegExp(r'\blebrija\b'),
+  RegExp(r'\butrera\b'),
+  RegExp(r'\barahal\b'),
+  RegExp(r'dos hermanas'),
+  RegExp(r'los palacios'),
+  RegExp(r'\bmoron\b'),
+  RegExp(r'coronil'),
+  RegExp(r'montellano'),
+  RegExp(r'los alcores'),
+  RegExp(r'dispositivo de apoyo'),
+  RegExp(r'alcala de guadaira'),
+  RegExp(r'cabezas de san juan'),
+  RegExp(r'\blas cabezas\b'),
+  RegExp(r'el rancho'),
+  RegExp(r'san francisco'),
+  RegExp(r'palmar de troya'),
+  RegExp(r'guadalema'),
+  RegExp(r'campo de las beatas'),
+  RegExp(r'olivar de quinto'),
+  RegExp(r'montequinto'),
+  RegExp(r'santa ana'),
+  RegExp(r'don paulino'),
+  RegExp(r'san hilario'),
+  RegExp(r'montecillos'),
+  RegExp(r'dona mercedes'),
+  RegExp(r'las portadas'),
+  RegExp(r'(ntra|nuestra) s(ra|enora) de la oliva'),
+];
+
+final _notAgs = <RegExp>[
+  RegExp(r'domus'),
+  RegExp(r'rocio'),
+  RegExp(r'alcala del rio'),
+  RegExp(r'ayuntamiento'),
+  RegExp(r'victoria'),
+];
+
+/// El centro (con variantes de escritura) es del AGS Sur.
+bool centroEsAgsSur(String center) {
+  final f = foldCenso(center);
+  if (f.isEmpty || _noAgs.contains(f)) return false;
+  if (_notAgs.any((r) => r.hasMatch(f))) return false;
+  return _agsPats.any((r) => r.hasMatch(f));
+}
+
+class SyncRow {
+  const SyncRow({
+    required this.name,
+    required this.dni,
+    required this.phone,
+    required this.center,
+    required this.company,
+  });
+
+  final String name;
+  final String dni;
+  final String phone;
+  final String center;
+  final String company;
+}
+
+class SyncFill {
+  const SyncFill(this.person, this.row, this.value);
+
+  final CensusPerson person;
+  final SyncRow row;
+  final String value;
+}
+
+class SyncReport {
+  int fileRows = 0;
+  int matchedAgs = 0;
+  int matchedGen = 0;
+  final List<CensusPerson> agsMissing = [];
+  final List<CensusPerson> genMissing = [];
+  final List<SyncRow> altasAgs = [];
+  final List<SyncRow> altasGen = [];
+  final List<SyncRow> altasRevisar = [];
+  final List<SyncFill> dniFills = [];
+  final List<SyncFill> phoneFills = [];
+  final List<SyncFill> centerFills = [];
+  final List<SyncFill> centerReview = [];
+  final List<String> dudosos = [];
+  final List<String> provinciaEnAgs = [];
+}
+
+List<SyncRow> readCensoFile(Uint8List bytes) {
+  final dec = SpreadsheetDecoder.decodeBytes(bytes);
+  final rows = dec.tables.values.first.rows;
+  final h = rows.indexWhere(
+    (r) => r.any((c) => c != null && foldCenso('$c') == 'dni'),
+  );
+  if (h < 0) throw const FormatException('No encuentro la columna DNI');
+  final head = [for (final c in rows[h]) foldCenso(_cell(c))];
+  final iName = head.indexWhere((x) => x.contains('nombre'));
+  final iDni = head.indexWhere((x) => x == 'dni');
+  final iCenter = head.indexWhere((x) => x == 'centro trabajo');
+  final iCompany = head.indexWhere((x) => x == 'empresa');
+  final iPhone = head.indexWhere((x) => x.startsWith('telefono'));
+  if (iName < 0 || iDni < 0) {
+    throw const FormatException('Faltan las columnas de nombre y DNI');
+  }
+  final out = <SyncRow>[];
+  for (final r in rows.skip(h + 1)) {
+    String at(int i) => i >= 0 && i < r.length ? _cell(r[i]) : '';
+    final name = at(iName);
+    final dni = at(iDni);
+    if (name.isEmpty && dni.isEmpty) continue;
+    out.add(
+      SyncRow(
+        name: name,
+        dni: dni,
+        phone: at(iPhone),
+        center: at(iCenter),
+        company: at(iCompany),
+      ),
+    );
+  }
+  return out;
+}
+
+class _Match {
+  const _Match(this.idx, this.sure);
+  final int idx;
+  final bool sure;
+}
+
+/// Simulación: compara el archivo con los dos censos. No escribe nada.
+SyncReport analyzeCensoSync(
+  List<SyncRow> file,
+  List<CensusPerson> ags,
+  List<CensusPerson> gen,
+) {
+  final rep = SyncReport()..fileRows = file.length;
+  final byDni = <String, int>{};
+  final byPhone = <String, List<int>>{};
+  for (var i = 0; i < file.length; i++) {
+    final d = _dni(file[i].dni);
+    if (d.isNotEmpty) byDni.putIfAbsent(d, () => i);
+    final t = _tel(file[i].phone);
+    if (t.isNotEmpty) byPhone.putIfAbsent(t, () => []).add(i);
+  }
+
+  _Match? find(CensusPerson p) {
+    final d = _dni(p.dni);
+    if (d.isNotEmpty && byDni.containsKey(d)) return _Match(byDni[d]!, true);
+    final t = _tel(p.phone);
+    if (t.isEmpty) return null;
+    _Match? best;
+    for (final i in byPhone[t] ?? const <int>[]) {
+      final s = nameMatch(p.name, file[i].name);
+      if (s == 0) continue;
+      if (best == null || (s == 2 && !best.sure)) best = _Match(i, s == 2);
+    }
+    return best;
+  }
+
+  final agsCenters = <String, String>{};
+  for (final p in ags) {
+    final c = p.get(CensusKeys.center).trim();
+    final f = foldCenso(c);
+    if (f.isNotEmpty && !_noAgs.contains(f)) agsCenters.putIfAbsent(f, () => c);
+  }
+
+  final used = <int>{};
+  final inAgs = <int>{};
+
+  void scan(List<CensusPerson> list, bool isAgs) {
+    for (final p in list) {
+      if (!p.isActive) continue;
+      final m = find(p);
+      if (m == null) {
+        (isAgs ? rep.agsMissing : rep.genMissing).add(p);
+        continue;
+      }
+      used.add(m.idx);
+      if (isAgs) {
+        inAgs.add(m.idx);
+        rep.matchedAgs++;
+      } else {
+        rep.matchedGen++;
+      }
+      final r = file[m.idx];
+      if (!m.sure) {
+        rep.dudosos.add('${p.name}  ↔  ${r.name}');
+        continue;
+      }
+      final fd = _dni(r.dni);
+      if (fd.isNotEmpty && _dni(p.dni) != fd) {
+        rep.dniFills.add(SyncFill(p, r, fd));
+      }
+      final ft = _tel(r.phone);
+      if (_tel(p.phone).isEmpty && ft.isNotEmpty) {
+        rep.phoneFills.add(SyncFill(p, r, ft));
+      }
+      if (p.get(CensusKeys.center).trim().isEmpty &&
+          r.center.trim().isNotEmpty) {
+        if (isAgs) {
+          final v = agsCenters[foldCenso(r.center)];
+          if (v != null) {
+            rep.centerFills.add(SyncFill(p, r, v));
+          } else {
+            rep.centerReview.add(SyncFill(p, r, r.center.trim()));
+          }
+        } else {
+          rep.centerFills.add(SyncFill(p, r, r.center.trim()));
+        }
+      }
+      if (!isAgs &&
+          !inAgs.contains(m.idx) &&
+          (centroEsAgsSur(r.center) ||
+              foldCenso(r.company).contains('area sur'))) {
+        rep.provinciaEnAgs.add(
+          '${p.name} · ${r.center.isEmpty ? '(sin centro)' : r.center} · ${r.company}',
+        );
+      }
+    }
+  }
+
+  scan(ags, true);
+  scan(gen, false);
+
+  for (var i = 0; i < file.length; i++) {
+    if (used.contains(i)) continue;
+    final r = file[i];
+    if (centroEsAgsSur(r.center)) {
+      rep.altasAgs.add(r);
+    } else if (foldCenso(r.company).contains('area sur')) {
+      rep.altasRevisar.add(r);
+    } else {
+      rep.altasGen.add(r);
+    }
+  }
+  return rep;
+}

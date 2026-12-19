@@ -129,6 +129,15 @@ class SyncReport {
   final List<SyncFill> centerReview = [];
   final List<String> dudosos = [];
   final List<String> provinciaEnAgs = [];
+  final List<CensusPerson> agsNoEval = [];
+  final List<SyncRow> altasJub = [];
+  final List<String> mismoNombre = [];
+
+  /// Ausentes del AGS Sur que ya estaban antes del corte y figuran en el Provincial.
+  List<CensusPerson> get agsPosibles => [
+    for (final p in agsMissing)
+      if (!agsNoEval.contains(p)) p,
+  ];
 }
 
 List<SyncRow> readCensoFile(Uint8List bytes) {
@@ -176,9 +185,19 @@ class _Match {
 SyncReport analyzeCensoSync(
   List<SyncRow> file,
   List<CensusPerson> ags,
-  List<CensusPerson> gen,
-) {
+  List<CensusPerson> gen, {
+  DateTime? corte,
+}) {
   final rep = SyncReport()..fileRows = file.length;
+  final limite = corte ?? DateTime(2026, 12, 9);
+  final genDnis = <String>{};
+  final genPhones = <String>{};
+  for (final p in gen) {
+    final d = _dni(p.dni);
+    if (d.isNotEmpty) genDnis.add(d);
+    final t = _tel(p.phone);
+    if (t.isNotEmpty) genPhones.add(t);
+  }
   final byDni = <String, int>{};
   final byPhone = <String, List<int>>{};
   for (var i = 0; i < file.length; i++) {
@@ -195,7 +214,11 @@ SyncReport analyzeCensoSync(
     if (t.isEmpty) return null;
     _Match? best;
     for (final i in byPhone[t] ?? const <int>[]) {
-      final s = nameMatch(p.name, file[i].name);
+      var s = nameMatch(p.name, file[i].name);
+      if (s < 2) {
+        final k = _phoneNameScore(p.name, file[i].name);
+        if (k > s) s = k;
+      }
       if (s == 0) continue;
       if (best == null || (s == 2 && !best.sure)) best = _Match(i, s == 2);
     }
@@ -218,6 +241,9 @@ SyncReport analyzeCensoSync(
       final m = find(p);
       if (m == null) {
         (isAgs ? rep.agsMissing : rep.genMissing).add(p);
+        if (isAgs && _noEvaluable(p, limite, genDnis, genPhones)) {
+          rep.agsNoEval.add(p);
+        }
         continue;
       }
       used.add(m.idx);
@@ -271,12 +297,132 @@ SyncReport analyzeCensoSync(
     if (used.contains(i)) continue;
     final r = file[i];
     if (centroEsAgsSur(r.center)) {
-      rep.altasAgs.add(r);
+      if (_esJubilado(r.company)) {
+        rep.altasJub.add(r);
+      } else {
+        rep.altasAgs.add(r);
+      }
     } else if (foldCenso(r.company).contains('area sur')) {
       rep.altasRevisar.add(r);
     } else {
       rep.altasGen.add(r);
     }
   }
+  final byName = <String, List<(String, String)>>{};
+  for (final p in ags) {
+    final k = _nameKey(p.name);
+    if (k.isNotEmpty) {
+      byName.putIfAbsent(k, () => []).add(('AGS Sur', _dni(p.dni)));
+    }
+  }
+  for (final p in gen) {
+    final k = _nameKey(p.name);
+    if (k.isNotEmpty) {
+      byName.putIfAbsent(k, () => []).add(('Provincial', _dni(p.dni)));
+    }
+  }
+  for (final r in [...rep.altasAgs, ...rep.altasJub, ...rep.altasGen]) {
+    final hits = byName[_nameKey(r.name)];
+    if (hits == null) continue;
+    final d = _dni(r.dni);
+    for (final h in hits) {
+      if (h.$2 != d) {
+        rep.mismoNombre.add(
+          '${r.name}: archivo ${r.dni} · ya en ${h.$1} con '
+          '${h.$2.isEmpty ? '(sin DNI)' : h.$2}',
+        );
+        break;
+      }
+    }
+  }
   return rep;
+}
+
+// --- Teléfono igual: nombres parecidos aunque cambie el orden o una letra ---
+List<String> _toks(String s) =>
+    foldCenso(s).split(' ').where((t) => t.length >= 3).toList();
+
+bool _lev1(String a, String b) {
+  if ((a.length - b.length).abs() > 1) return false;
+  var i = 0;
+  while (i < a.length && i < b.length && a[i] == b[i]) {
+    i++;
+  }
+  if (a.length == b.length) return a.substring(i + 1) == b.substring(i + 1);
+  return a.length > b.length
+      ? a.substring(i + 1) == b.substring(i)
+      : b.substring(i + 1) == a.substring(i);
+}
+
+bool _tokSim(String a, String b) {
+  if (a == b) return true;
+  if (a.length >= 4 &&
+      b.length >= 4 &&
+      (a.startsWith(b) || b.startsWith(a))) {
+    return true;
+  }
+  return a.length >= 5 && b.length >= 5 && _lev1(a, b);
+}
+
+/// 2 = segura, 1 = dudosa, 0 = nada en común. Solo se usa con teléfono igual.
+int _phoneNameScore(String a, String b) {
+  final ta = _toks(a);
+  final tb = _toks(b).toList();
+  var shared = 0;
+  for (final x in ta) {
+    final j = tb.indexWhere((y) => _tokSim(x, y));
+    if (j >= 0) {
+      shared++;
+      tb.removeAt(j);
+    }
+  }
+  final longest = ta.length > _toks(b).length ? ta.length : _toks(b).length;
+  if (shared >= 2 && shared * 2 > longest) return 2;
+  return shared >= 1 ? 1 : 0;
+}
+
+
+// --- Bloque 1: ausentes evaluables, jubilados y nombres repetidos ---
+String _nameKey(String s) {
+  const skip = {'de', 'del', 'la', 'los', 'las', 'y'};
+  final t = foldCenso(s)
+      .split(' ')
+      .where((x) => x.isNotEmpty && !skip.contains(x))
+      .toList()
+    ..sort();
+  return t.join(' ');
+}
+
+/// Empresa SANIDAD JUBILADOS (el valor mezclado PARADOS/JUBILADOS no cuenta).
+bool _esJubilado(String company) {
+  final f = foldCenso(company);
+  return f.contains('jubilad') && !f.contains('parad');
+}
+
+DateTime? _parseFecha(String s) {
+  final m = RegExp(r'(\d{1,2})/(\d{1,2})/(\d{4})').firstMatch(s);
+  if (m == null) return null;
+  return DateTime(
+    int.parse(m.group(3)!),
+    int.parse(m.group(2)!),
+    int.parse(m.group(1)!),
+  );
+}
+
+/// No se puede saber si se dio de baja: alta posterior al corte del archivo,
+/// o nunca estuvo en el Provincial.
+bool _noEvaluable(
+  CensusPerson p,
+  DateTime limite,
+  Set<String> genDnis,
+  Set<String> genPhones,
+) {
+  final f = _parseFecha(p.values['FECHA ALTA'] ?? '');
+  if (f != null && f.isAfter(limite)) return true;
+  final d = _dni(p.dni);
+  final t = _tel(p.phone);
+  final enGen =
+      (d.isNotEmpty && genDnis.contains(d)) ||
+      (t.isNotEmpty && genPhones.contains(t));
+  return !enGen;
 }
