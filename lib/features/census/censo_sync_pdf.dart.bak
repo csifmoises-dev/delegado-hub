@@ -6,11 +6,27 @@ import 'pdf_output.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
-/// PDF con todos los apartados del informe de sincronización (todas las líneas).
+double _w(String h) {
+  final f = h.toLowerCase();
+  if (f.startsWith('dni') || f.startsWith('tel') || f.startsWith('ya')) {
+    return 1.4;
+  }
+  if (f.startsWith('nombre') || f.startsWith('centro') || f.startsWith('en ')) {
+    return 3;
+  }
+  return 2.5;
+}
+
+List<String> _fit(List<String> r, int n) => [
+  for (var i = 0; i < n; i++) i < r.length ? r[i] : '',
+];
+
+/// PDF con todos los apartados del informe, cada uno en columnas.
+/// tables: (titulo, cabeceras, filas)
 Future<void> exportSyncPdf(
   String fileName,
   String summary,
-  List<(String, List<String>)> sections,
+  List<(String, List<String>, List<List<String>>)> tables,
 ) async {
   final now = DateTime.now();
   final stamp =
@@ -18,8 +34,8 @@ Future<void> exportSyncPdf(
   final theme = await loadPdfTheme();
   final doc = pw.Document(theme: theme);
   final shown = [
-    for (final s in sections)
-      if (s.$2.isNotEmpty) s,
+    for (final s in tables)
+      if (s.$3.isNotEmpty) s,
   ];
   doc.addPage(
     pw.MultiPage(
@@ -29,14 +45,14 @@ Future<void> exportSyncPdf(
       header: (_) => pw.Padding(
         padding: const pw.EdgeInsets.only(bottom: 8),
         child: pw.Text(
-          'Sincronizar censo · $fileName · $stamp',
+          'Sincronizar censo \u00B7 $fileName \u00B7 $stamp',
           style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
         ),
       ),
       footer: (c) => pw.Align(
         alignment: pw.Alignment.centerRight,
         child: pw.Text(
-          'Pág. ${c.pageNumber}/${c.pagesCount}',
+          'P\u00E1g. ${c.pageNumber}/${c.pagesCount}',
           style: const pw.TextStyle(fontSize: 8),
         ),
       ),
@@ -45,14 +61,15 @@ Future<void> exportSyncPdf(
         for (final s in shown) ...[
           pw.SizedBox(height: 12),
           pw.Text(
-            '${s.$1} · ${s.$2.length}',
+            '${s.$1} \u00B7 ${s.$3.length}',
             style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 4),
           pw.TableHelper.fromTextArray(
-            headers: const ['#', 'Detalle'],
+            headers: ['#', ...s.$2],
             data: [
-              for (var i = 0; i < s.$2.length; i++) ['${i + 1}', s.$2[i]],
+              for (var i = 0; i < s.$3.length; i++)
+                ['${i + 1}', ..._fit(s.$3[i], s.$2.length)],
             ],
             headerStyle: pw.TextStyle(
               fontSize: 8,
@@ -66,7 +83,8 @@ Future<void> exportSyncPdf(
             ),
             columnWidths: {
               0: const pw.FixedColumnWidth(26),
-              1: const pw.FlexColumnWidth(),
+              for (var i = 0; i < s.$2.length; i++)
+                i + 1: pw.FlexColumnWidth(_w(s.$2[i])),
             },
           ),
         ],

@@ -170,6 +170,100 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
     ),
   ];
 
+    List<String> _cut(String s, String sep, int n) {
+    final p = s.split(sep);
+    if (p.length == n) return p;
+    return [s, for (var i = 1; i < n; i++) ''];
+  }
+
+  List<String> _avisoNombre(String s) {
+    final m = RegExp(
+      r'(.*?): archivo (.*?) \u00B7 ya en (.*?) con (.*)',
+    ).firstMatch(s);
+    if (m == null) return [s, '', '', ''];
+    return [m.group(1)!, m.group(2)!, m.group(3)!, m.group(4)!];
+  }
+
+  /// Mismos apartados que _sections, pero en columnas (para el PDF).
+  List<(String, List<String>, List<List<String>>)> _tables(SyncReport rep) {
+    final titles = [for (final s in _sections(rep)) s.$1];
+    const hp = ['Nombre', 'DNI', 'Tel\u00E9fono', 'Centro'];
+    const hr = ['Nombre', 'DNI', 'Tel\u00E9fono', 'Centro', 'Empresa'];
+    List<List<String>> ps(List<CensusPerson> l) => [
+      for (final p in l) [p.name, _d(p.dni), _t(p.phone), _c(p)],
+    ];
+    List<List<String>> rs(List<SyncRow> l) => [
+      for (final r in l)
+        [
+          r.name,
+          _d(r.dni),
+          _t(r.phone),
+          r.center.isEmpty ? '(sin centro)' : r.center,
+          r.company,
+        ],
+    ];
+    final data = <(List<String>, List<List<String>>)>[
+      (hp, ps(rep.agsPosibles)),
+      (hp, ps(rep.agsNoEval)),
+      (hp, ps(rep.genMissing)),
+      (hr, rs(rep.altasAgs)),
+      (hr, rs(rep.altasJub)),
+      (hr, rs(rep.altasGen)),
+      (hr, rs(rep.altasRevisar)),
+      (
+        const ['Nombre', 'DNI actual', 'DNI nuevo', 'Tel\u00E9fono', 'Centro'],
+        [
+          for (final x in rep.dniFills)
+            [
+              x.person.name,
+              x.person.dni.isEmpty ? '(vac\u00EDo)' : x.person.dni,
+              x.value,
+              _t(x.person.phone),
+              _c(x.person),
+            ],
+        ],
+      ),
+      (
+        const ['Nombre', 'DNI', 'Tel\u00E9fono nuevo', 'Centro'],
+        [
+          for (final x in rep.phoneFills)
+            [x.person.name, _d(x.person.dni), x.value, _c(x.person)],
+        ],
+      ),
+      (
+        const ['Nombre', 'DNI', 'Tel\u00E9fono', 'Centro nuevo'],
+        [
+          for (final x in rep.centerFills)
+            [x.person.name, _d(x.person.dni), _t(x.person.phone), x.value],
+        ],
+      ),
+      (
+        const ['Nombre', 'DNI', 'Tel\u00E9fono', 'Centro en archivo'],
+        [
+          for (final x in rep.centerReview)
+            [x.person.name, _d(x.person.dni), _t(x.person.phone), x.value],
+        ],
+      ),
+      (
+        const ['En nuestro censo', 'En el NUEVO CENSO'],
+        [for (final s in rep.dudosos) _cut(s, '  \u2194  ', 2)],
+      ),
+      (
+        const ['Nombre', 'DNI archivo', 'Ya en', 'DNI en censo'],
+        [for (final s in rep.mismoNombre) _avisoNombre(s)],
+      ),
+      (
+        const ['Nombre', 'Centro', 'Empresa'],
+        [for (final s in rep.provinciaEnAgs) _cut(s, ' \u00B7 ', 3)],
+      ),
+    ];
+    if (data.length != titles.length) {
+      throw StateError('Apartados desalineados');
+    }
+    return [
+      for (var i = 0; i < data.length; i++) (titles[i], data[i].$1, data[i].$2),
+    ];
+  }
   Future<void> _pdf(SyncReport rep) async {
     setState(() {
       _pdfBusy = true;
@@ -179,7 +273,7 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
       await exportSyncPdf(
         _fileName ?? 'censo',
         _summary(rep),
-        _sections(rep),
+        _tables(rep),
       );
     } catch (e) {
       if (mounted) setState(() => _error = 'No se pudo crear el PDF: $e');

@@ -45,7 +45,7 @@ Future<void> exportSyncPdf(
       header: (_) => pw.Padding(
         padding: const pw.EdgeInsets.only(bottom: 8),
         child: pw.Text(
-          'Sincronizar censo \u00B7 $fileName \u00B7 $stamp',
+          'Sincronizar con el Censo Nuevo \u00B7 $fileName \u00B7 $stamp',
           style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
         ),
       ),

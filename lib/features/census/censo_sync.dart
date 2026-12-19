@@ -124,6 +124,7 @@ class SyncReport {
   final List<SyncRow> altasGen = [];
   final List<SyncRow> altasRevisar = [];
   final List<SyncFill> dniFills = [];
+  final List<SyncFill> dniCambios = [];
   final List<SyncFill> phoneFills = [];
   final List<SyncFill> centerFills = [];
   final List<SyncFill> centerReview = [];
@@ -198,6 +199,21 @@ SyncReport analyzeCensoSync(
     final t = _tel(p.phone);
     if (t.isNotEmpty) genPhones.add(t);
   }
+  final agsDnis = <String>{};
+  final agsPhones = <String>{};
+  for (final p in ags) {
+    final d = _dni(p.dni);
+    if (d.isNotEmpty) agsDnis.add(d);
+    final t = _tel(p.phone);
+    if (t.isNotEmpty) agsPhones.add(t);
+  }
+  bool enAgs(CensusPerson p) {
+    final d = _dni(p.dni);
+    final t = _tel(p.phone);
+    return (d.isNotEmpty && agsDnis.contains(d)) ||
+        (t.isNotEmpty && agsPhones.contains(t));
+  }
+
   final byDni = <String, int>{};
   final byPhone = <String, List<int>>{};
   for (var i = 0; i < file.length; i++) {
@@ -240,7 +256,11 @@ SyncReport analyzeCensoSync(
       if (!p.isActive) continue;
       final m = find(p);
       if (m == null) {
-        (isAgs ? rep.agsMissing : rep.genMissing).add(p);
+        if (isAgs) {
+          rep.agsMissing.add(p);
+        } else if (!enAgs(p)) {
+          rep.genMissing.add(p);
+        }
         if (isAgs && _noEvaluable(p, limite, genDnis, genPhones)) {
           rep.agsNoEval.add(p);
         }
@@ -254,13 +274,16 @@ SyncReport analyzeCensoSync(
         rep.matchedGen++;
       }
       final r = file[m.idx];
+      if (!isAgs && inAgs.contains(m.idx)) continue;
       if (!m.sure) {
         rep.dudosos.add('${p.name}  ↔  ${r.name}');
         continue;
       }
       final fd = _dni(r.dni);
       if (fd.isNotEmpty && _dni(p.dni) != fd) {
-        rep.dniFills.add(SyncFill(p, r, fd));
+        (_dni(p.dni).isEmpty ? rep.dniFills : rep.dniCambios).add(
+          SyncFill(p, r, fd),
+        );
       }
       final ft = _tel(r.phone);
       if (_tel(p.phone).isEmpty && ft.isNotEmpty) {
@@ -302,8 +325,6 @@ SyncReport analyzeCensoSync(
       } else {
         rep.altasAgs.add(r);
       }
-    } else if (foldCenso(r.company).contains('area sur')) {
-      rep.altasRevisar.add(r);
     } else {
       rep.altasGen.add(r);
     }
