@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'censo_sync_page.dart';
 import 'census_desaf.dart';
+import 'census_desaf_detail_page.dart';
 import 'census_desaf_page.dart';
 import 'census_filters.dart';
 import 'census_form_page.dart';
+import 'census_jubilados_page.dart';
 import 'census_page.dart';
 import 'census_person.dart';
 import 'census_providers.dart';
@@ -63,6 +65,12 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
     );
   }
 
+  void _openDesaf(CensusPerson p) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => CensusDesafDetailPage(person: p)),
+    );
+  }
+
   List<Widget> _section(
     BuildContext context,
     String title,
@@ -102,15 +110,20 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
       ..._section(
         context,
         'Desafiliados',
-        desaf,
-        (_) => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+        desaf.where((p) => !esOtraProvincia(p)).toList(),
+        _openDesaf,
+      ),
+      ..._section(
+        context,
+        'Afiliados otra provincia',
+        desaf.where(esOtraProvincia).toList(),
+        _openDesaf,
       ),
     ];
     final errors = [
       if (sa.error != null) 'AGS Sur: ${sa.error}',
       if (sg.error != null) 'Provincial: ${sg.error}',
-      if (sd.hasError) 'Desafiliados: ${sd.error}',
+      if (sd.hasError) 'No afiliados: ${sd.error}',
     ];
 
     return ListView(
@@ -152,11 +165,20 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
           const SizedBox(height: 16),
         ],
         _HubButton(
-          title: 'DESAFILIADOS',
-          subtitle: 'Personas que se han desafiliado (solo lectura)',
+          title: 'NO AFILIADOS SEVILLA',
+          subtitle: 'Desafiliados y afiliados de otra provincia (solo lectura)',
           icon: Icons.person_off,
           onTap: () => Navigator.of(context)
               .push(MaterialPageRoute(builder: (_) => const CensusDesafPage())),
+        ),
+        const SizedBox(height: 16),
+        _HubButton(
+          title: 'JUBILADOS',
+          subtitle: 'AGS Sur de Sevilla y Provincia de Sevilla',
+          icon: Icons.elderly,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const CensusJubiladosPage()),
+          ),
         ),
       ],
     );

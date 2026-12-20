@@ -88,6 +88,20 @@ class CensusNotifier extends Notifier<CensusState> {
     return avisos;
   }
 
+  Future<List<String>> reclasificarPersona(
+    CensusPerson p,
+    String tipo,
+    String provincia,
+  ) {
+    return reclasificarPersonaProxy(
+      source.sheetId,
+      p.phone,
+      p.name,
+      tipo,
+      provincia,
+    );
+  }
+
   Future<List<String>> deletePerson(CensusPerson p) async {
     final avisos = await deletePersonProxy(
       source.sheetId,

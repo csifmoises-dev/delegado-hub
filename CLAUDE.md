@@ -14,6 +14,7 @@
 - Antes de cambiar un archivo: copia .bak y comprobar que el texto esperado existe; si no, no tocar nada.
 - Escribir en UTF8 sin BOM.
 - Ejecutar flutter analyze (y flutter test si hay pruebas) al final.
+- Los volcados de código, contexto o salidas que Claude pida (incluido el comando de contexto del inicio de cada chat) se copian al portapapeles con Set-Clipboard para pegarlos en el chat. No crear archivos .txt. Antes de pegar, tapar tokens y claves.
 
 ## Compilación completa
 Cuando Claude lo vea necesario (cambios que hay que probar en web, móvil o Windows), incluye este comando al final del bloque:

@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'census_bajas_gen.dart';
 import 'census_filter_bar.dart';
 import 'census_filters.dart';
 import 'census_form_page.dart';
@@ -73,9 +74,16 @@ class _CensusPageState extends ConsumerState<CensusPage>
     final s = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
     final filtering = _query.isNotEmpty || hasActiveFilters(_filters);
+    final enBajasGen = !_isAgsSur && _tabs.index == 1;
+    final bajasGen = enBajasGen
+        ? (ref.watch(bajasGenProvider).value ?? const <CensusPerson>[])
+        : const <CensusPerson>[];
     final scope = [
-      for (final p in s.people)
-        if (!_isAgsSur || _esActivoAgs(p) == (_tabs.index == 0)) p,
+      for (final p in (enBajasGen ? bajasGen : s.people))
+        if (!_isAgsSur ||
+            (p.get(CensusKeys.center).trim().toUpperCase() != 'JUBILADOS' &&
+                _esActivoAgs(p) == (_tabs.index == 0)))
+          p,
     ];
     final results = sortPeople(applyFilters(scope, _query, _filters), _sort);
     final loaded = s.people.isNotEmpty;
@@ -83,9 +91,7 @@ class _CensusPageState extends ConsumerState<CensusPage>
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.source.title),
-        bottom: !_isAgsSur
-            ? null
-            : TabBar(
+        bottom: TabBar(
                 controller: _tabs,
                 labelColor: Colors.white,
                 unselectedLabelColor: Colors.white70,
@@ -194,10 +200,13 @@ class _CensusPageState extends ConsumerState<CensusPage>
                                   person: results[i],
                                   onTap: () => Navigator.of(context).push(
                                     MaterialPageRoute(
-                                      builder: (_) => CensusFormPage(
-                                        person: results[i],
-                                        source: widget.source,
-                                      ),
+                                      builder: (_) =>
+                                          (!_isAgsSur && _tabs.index == 1)
+                                          ? CensusBajaGenPage(person: results[i])
+                                          : CensusFormPage(
+                                              person: results[i],
+                                              source: widget.source,
+                                            ),
                                     ),
                                   ),
                                 ),

@@ -159,10 +159,22 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
 
   static const _tipos = {
     'Fin de contrato': 'FIN_CONTRATO',
-    'Fuera del AGS': 'FUERA_AGS',
+    'Otra área de Sevilla': 'FUERA_AGS',
     'Jubilado': 'JUBILADO',
     'Desafiliado': 'DESAFILIADO',
+    'Afiliado otra provincia': 'OTRA_PROVINCIA',
     'Alta en AGS Sur': 'ALTA_AGS',
+  };
+
+  static const _provincias = {
+    'Almería': 'ALMERIA',
+    'Cádiz': 'CADIZ',
+    'Córdoba': 'CORDOBA',
+    'Granada': 'GRANADA',
+    'Huelva': 'HUELVA',
+    'Jaén': 'JAEN',
+    'Málaga': 'MALAGA',
+    'Fuera de Andalucía': 'FUERA DE ANDALUCIA',
   };
 
   bool get _yaBaja => widget.person.get(CensusKeys.status) == 'BAJA';
@@ -186,7 +198,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       ? ['Activo', 'Baja del AGS']
       : _isSmall
       ? ['Activo', ..._tipos.keys.where((k) => k != 'Alta en AGS Sur')]
-      : ['Activo', ..._tipos.keys.where((k) => k != 'Fuera del AGS')];
+      : ['Activo', ..._tipos.keys.where((k) => k != 'Otra área de Sevilla')];
 
   void _pickEstado(String v) {
     if (_esJubilado || v.isEmpty) return;
@@ -223,7 +235,9 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       final avisos = await notifier.bajaPersona(
         widget.person,
         _tipoBaja,
-        _bajaCentro.trim(),
+        _tipoBaja == 'OTRA_PROVINCIA'
+            ? (_provincias[_bajaCentro] ?? '')
+            : _bajaCentro.trim(),
       );
       messenger.showSnackBar(
         SnackBar(
@@ -575,10 +589,18 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
                   if (isBaja && _yaBaja) Text('Fecha de baja: $_bajaDate'),
                   if (_tipoBaja == 'FUERA_AGS')
                     CensusOptionField(
-                      label: 'Centro de destino (opcional)',
+                      label: 'Centro de destino en el área de Sevilla (opcional)',
                       value: _bajaCentro,
                       options: trasladosHospitales,
                       allowNew: true,
+                      onChanged: (v) => setState(() => _bajaCentro = v),
+                    ),
+                  if (_tipoBaja == 'OTRA_PROVINCIA')
+                    CensusOptionField(
+                      label: 'Provincia (opcional)',
+                      value: _bajaCentro,
+                      options: _provincias.keys.toList(),
+                      allowNew: false,
                       onChanged: (v) => setState(() => _bajaCentro = v),
                     ),
                   if (_tipoBaja == 'ALTA_AGS')

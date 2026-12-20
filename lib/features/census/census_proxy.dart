@@ -11,14 +11,17 @@ const _url =
 
 const _limit = Duration(seconds: 60);
 
-Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
+Future<Map<String, dynamic>> _call(
+  Map<String, dynamic> body, {
+  Duration limit = _limit,
+}) async {
   try {
-    return await _once(body);
+    return await _once(body, limit);
   } on StateError {
     rethrow;
   } catch (_) {
     try {
-      return await _once(body);
+      return await _once(body, limit);
     } on StateError {
       rethrow;
     } catch (e) {
@@ -27,7 +30,10 @@ Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
   }
 }
 
-Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
+Future<Map<String, dynamic>> _once(
+  Map<String, dynamic> body,
+  Duration limit,
+) async {
   final token = await FirebaseAuth.instance.currentUser?.getIdToken();
   if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
   // Sin cabeceras propias: así la petición es "simple" y el navegador
@@ -35,7 +41,7 @@ Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
   var r = await http
       .post(Uri.parse(_url), body: jsonEncode({...body, 'idToken': token}))
       .timeout(
-        _limit,
+        limit,
         onTimeout: () =>
             throw StateError('El censo tarda demasiado en responder (v6).'),
       );
@@ -48,7 +54,7 @@ Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
     r = await http
         .get(Uri.parse(loc))
         .timeout(
-          _limit,
+          limit,
           onTimeout: () =>
               throw StateError('El censo tarda demasiado en responder (v6).'),
         );
@@ -130,7 +136,7 @@ Map<String, List<String>> _listas(Map<String, dynamic> json) {
   };
 }
 
-/// Da de baja a una persona (FIN_CONTRATO, FUERA_AGS o DESAFILIADO).
+/// Da de baja a una persona (FIN_CONTRATO, FUERA_AGS, DESAFILIADO u OTRA_PROVINCIA).
 Future<List<String>> bajaPersonaProxy(
   String sheetId,
   String phone,
@@ -146,6 +152,63 @@ Future<List<String>> bajaPersonaProxy(
     'tipo': tipo,
     'centro': centro,
   });
+  return _avisos(json);
+}
+
+/// Cambia a alguien de grupo dentro de DESAFILIADOS (DESAFILIADO u OTRA_PROVINCIA).
+/// La provincia (opcional) viaja en el campo centro.
+Future<List<String>> reclasificarPersonaProxy(
+  String sheetId,
+  String phone,
+  String name,
+  String tipo,
+  String provincia,
+) async {
+  final json = await _call({
+    'action': 'reclasificar',
+    'sheetId': sheetId,
+    'tel': phone,
+    'name': name,
+    'tipo': tipo,
+    'centro': provincia,
+  });
+  return _avisos(json);
+}
+
+/// Pestaña BAJAS del Provincial (no afecta a AGS Sur, contactos ni agenda).
+Future<List<List<Object?>>> fetchBajasGenRowsProxy(String sheetId) async {
+  final json = await _call({'action': 'readBajasGen', 'sheetId': sheetId});
+  final values = (json['values'] as List?) ?? [];
+  return [for (final r in values) List<Object?>.from(r as List)];
+}
+
+Future<List<String>> recuperarBajaGenProxy(
+  String sheetId,
+  String dni,
+  String phone,
+  String name,
+) async {
+  final json = await _call({
+    'action': 'recuperarBajaGen',
+    'sheetId': sheetId,
+    'dni': dni,
+    'tel': phone,
+    'name': name,
+  });
+  return _avisos(json);
+}
+
+Future<List<String>> bajasGenProxy(
+  String sheetId,
+  List<Map<String, String>> lista, {
+  required bool simular,
+}) async {
+  final json = await _call({
+    'action': 'bajasGen',
+    'sheetId': sheetId,
+    'lista': lista,
+    'simular': simular,
+  }, limit: const Duration(minutes: 5));
   return _avisos(json);
 }
 

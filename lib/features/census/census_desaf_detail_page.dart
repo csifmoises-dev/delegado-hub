@@ -160,6 +160,78 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
     }
   }
 
+  static const _provincias = {
+    'Almería': 'ALMERIA',
+    'Cádiz': 'CADIZ',
+    'Córdoba': 'CORDOBA',
+    'Granada': 'GRANADA',
+    'Huelva': 'HUELVA',
+    'Jaén': 'JAEN',
+    'Málaga': 'MALAGA',
+    'Fuera de Andalucía': 'FUERA DE ANDALUCIA',
+  };
+
+  Future<void> _reclassify() async {
+    final otra = esOtraProvincia(widget.person);
+    final opciones = <(String, String, String)>[
+      if (otra) ('Desafiliado', 'DESAFILIADO', ''),
+      ('Afiliado otra provincia (sin provincia)', 'OTRA_PROVINCIA', ''),
+      for (final e in _provincias.entries)
+        ('Afiliado otra provincia: ${e.key}', 'OTRA_PROVINCIA', e.value),
+    ];
+    final elegido = await showDialog<(String, String, String)>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Pasar a…'),
+        children: [
+          for (final o in opciones)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, o),
+              child: Text(o.$1),
+            ),
+        ],
+      ),
+    );
+    if (elegido == null || !mounted) return;
+    final nav = Navigator.of(context);
+    final notifier = ref.read(censusProviderFor(_ags).notifier);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final avisos = await notifier.reclasificarPersona(
+        widget.person,
+        elegido.$2,
+        elegido.$3,
+      );
+      ref.invalidate(desafiliadosProvider);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Resultado'),
+          content: SingleChildScrollView(
+            child: Text(avisos.isEmpty ? 'Cambiado.' : avisos.join('\n\n')),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Aceptar'),
+            ),
+          ],
+        ),
+      );
+      nav.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'No se pudo cambiar: $e';
+      });
+    }
+  }
+
   Widget _row(String label, String value) {
     if (value.trim().isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -181,7 +253,9 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
             padding: const EdgeInsets.all(16),
             children: [
               CensusSection(
-                title: 'Desafiliado (solo lectura)',
+                title: esOtraProvincia(p)
+                    ? 'Afiliado otra provincia (solo lectura)'
+                    : 'Desafiliado (solo lectura)',
                 children: [
                   _row('DNI', p.dni),
                   _row('Validez del DNI', p.get(CensusKeys.dniValid)),
@@ -193,6 +267,7 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
                   _row('Servicio', p.get(CensusKeys.service)),
                   _row('Fecha de baja', p.get(CensusKeys.bajaDate)),
                   _row('Motivo', p.get(CensusKeys.bajaReason)),
+                  _row('Provincia', provinciaDe(p)),
                 ],
               ),
               CensusSection(
@@ -222,6 +297,14 @@ class _CensusDesafDetailPageState extends ConsumerState<CensusDesafDetailPage> {
                   onPressed: _busy ? null : _delete,
                   icon: const Icon(Icons.delete_forever),
                   label: const Text('Eliminar definitivamente'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _reclassify,
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const Text('Cambiar de grupo o provincia'),
                 ),
               ),
               FilledButton.icon(

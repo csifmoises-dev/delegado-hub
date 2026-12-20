@@ -42,13 +42,7 @@ Future<void> exportSyncPdf(
       pageFormat: PdfPageFormat.a4.landscape,
       maxPages: 2000,
       margin: const pw.EdgeInsets.all(24),
-      header: (_) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 8),
-        child: pw.Text(
-          'Sincronizar con el Censo Nuevo \u00B7 $fileName \u00B7 $stamp',
-          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
-        ),
-      ),
+
       footer: (c) => pw.Align(
         alignment: pw.Alignment.centerRight,
         child: pw.Text(
@@ -57,6 +51,11 @@ Future<void> exportSyncPdf(
         ),
       ),
       build: (_) => [
+        pw.Text(
+          'Sincronizar con el Censo Nuevo \u00B7 $fileName \u00B7 $stamp',
+          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 6),
         pw.Text(summary, style: const pw.TextStyle(fontSize: 9)),
         for (final s in shown) ...[
           pw.SizedBox(height: 12),

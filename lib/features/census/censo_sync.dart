@@ -42,6 +42,14 @@ const _noAgs = {
   'pte',
 };
 
+const _centroAlias = <String, String>{}; // equivalencias de centros del Censo Nuevo (vacía)
+String _centroNuevo(String c) => _centroAlias[foldCenso(c)] ?? c.trim();
+bool _esDesempleado(CensusPerson p, SyncRow r) =>
+    foldCenso(p.get(CensusKeys.link)).contains('desempleado') ||
+    p.secondary.any((s) => foldCenso(s).contains('desempleados')) ||
+    foldCenso(p.get(CensusKeys.center)) == 'desempleados' ||
+    foldCenso(r.company).contains('parad');
+
 final _agsPats = <RegExp>[
   RegExp(r'valme'),
   RegExp(r'tomillar'),
@@ -90,6 +98,8 @@ bool centroEsAgsSur(String center) {
   return _agsPats.any((r) => r.hasMatch(f));
 }
 
+bool _dispApoyoSimple(String c) => foldCenso(c) == 'dispositivo de apoyo';
+
 class SyncRow {
   const SyncRow({
     required this.name,
@@ -125,6 +135,8 @@ class SyncReport {
   final List<SyncRow> altasRevisar = [];
   final List<SyncFill> dniFills = [];
   final List<SyncFill> dniCambios = [];
+  final List<SyncFill> bajasEnArchivo = [];
+  final List<SyncFill> enNoAfiliados = [];
   final List<SyncFill> phoneFills = [];
   final List<SyncFill> centerFills = [];
   final List<SyncFill> centerReview = [];
@@ -188,6 +200,7 @@ SyncReport analyzeCensoSync(
   List<CensusPerson> ags,
   List<CensusPerson> gen, {
   DateTime? corte,
+  List<CensusPerson> desaf = const [],
 }) {
   final rep = SyncReport()..fileRows = file.length;
   final limite = corte ?? DateTime(2026, 12, 9);
@@ -249,16 +262,26 @@ SyncReport analyzeCensoSync(
   }
 
   final used = <int>{};
+  final bajaRows = <int>{};
   final inAgs = <int>{};
 
   void scan(List<CensusPerson> list, bool isAgs) {
     for (final p in list) {
-      if (!p.isActive) continue;
+      if (!p.isActive) {
+        final mb = find(p);
+        if (mb != null && mb.sure) {
+          used.add(mb.idx);
+          if (!_esJubilado(file[mb.idx].company) && bajaRows.add(mb.idx)) {
+            rep.bajasEnArchivo.add(SyncFill(p, file[mb.idx], ''));
+          }
+        }
+        continue;
+      }
       final m = find(p);
       if (m == null) {
         if (isAgs) {
           rep.agsMissing.add(p);
-        } else if (!enAgs(p)) {
+        } else if (!enAgs(p) && !_personaJubilada(p)) {
           rep.genMissing.add(p);
         }
         if (isAgs && _noEvaluable(p, limite, genDnis, genPhones)) {
@@ -281,9 +304,11 @@ SyncReport analyzeCensoSync(
       }
       final fd = _dni(r.dni);
       if (fd.isNotEmpty && _dni(p.dni) != fd) {
-        (_dni(p.dni).isEmpty ? rep.dniFills : rep.dniCambios).add(
-          SyncFill(p, r, fd),
-        );
+        if (_dni(p.dni).isEmpty) {
+          rep.dniFills.add(SyncFill(p, r, fd));
+        } else if (isAgs) {
+          rep.dniCambios.add(SyncFill(p, r, fd));
+        }
       }
       final ft = _tel(r.phone);
       if (_tel(p.phone).isEmpty && ft.isNotEmpty) {
@@ -291,16 +316,18 @@ SyncReport analyzeCensoSync(
       }
       if (p.get(CensusKeys.center).trim().isEmpty &&
           r.center.trim().isNotEmpty) {
-        if (isAgs) {
-          final v = agsCenters[foldCenso(r.center)];
+        final cn = _centroNuevo(r.center);
+        if (_esDesempleado(p, r) || !isAgs) {
+          // desempleados y Provincial: no se informa
+        } else {
+          final v = agsCenters[foldCenso(cn)];
           if (v != null) {
             rep.centerFills.add(SyncFill(p, r, v));
           } else {
-            rep.centerReview.add(SyncFill(p, r, r.center.trim()));
+            rep.centerReview.add(SyncFill(p, r, cn));
           }
-        } else {
-          rep.centerFills.add(SyncFill(p, r, r.center.trim()));
         }
+
       }
       if (!isAgs &&
           !inAgs.contains(m.idx) &&
@@ -315,11 +342,20 @@ SyncReport analyzeCensoSync(
 
   scan(ags, true);
   scan(gen, false);
+  for (final p in desaf) {
+    final mb = find(p);
+    if (mb != null && mb.sure) {
+      used.add(mb.idx);
+      rep.enNoAfiliados.add(SyncFill(p, file[mb.idx], ''));
+    }
+  }
 
   for (var i = 0; i < file.length; i++) {
     if (used.contains(i)) continue;
     final r = file[i];
-    if (centroEsAgsSur(r.center)) {
+    if (centroEsAgsSur(r.center) &&
+        (!_dispApoyoSimple(r.center) ||
+            foldCenso(r.company).contains('area sur'))) {
       if (_esJubilado(r.company)) {
         rep.altasJub.add(r);
       } else {
@@ -342,6 +378,7 @@ SyncReport analyzeCensoSync(
       byName.putIfAbsent(k, () => []).add(('Provincial', _dni(p.dni)));
     }
   }
+  final dudas = <SyncRow>{};
   for (final r in [...rep.altasAgs, ...rep.altasJub, ...rep.altasGen]) {
     final hits = byName[_nameKey(r.name)];
     if (hits == null) continue;
@@ -356,6 +393,9 @@ SyncReport analyzeCensoSync(
       }
     }
   }
+  rep.altasAgs.removeWhere(dudas.contains);
+  rep.altasJub.removeWhere(dudas.contains);
+  rep.altasGen.removeWhere(dudas.contains);
   return rep;
 }
 
@@ -417,8 +457,12 @@ String _nameKey(String s) {
 /// Empresa SANIDAD JUBILADOS (el valor mezclado PARADOS/JUBILADOS no cuenta).
 bool _esJubilado(String company) {
   final f = foldCenso(company);
-  return f.contains('jubilad') && !f.contains('parad');
+  return f.contains('jubilad');
 }
+
+bool _personaJubilada(CensusPerson p) =>
+    foldCenso(p.get(CensusKeys.center)).contains('jubilad') ||
+    foldCenso(p.values['EMPRESA'] ?? '').contains('jubilad');
 
 DateTime? _parseFecha(String s) {
   final m = RegExp(r'(\d{1,2})/(\d{1,2})/(\d{4})').firstMatch(s);

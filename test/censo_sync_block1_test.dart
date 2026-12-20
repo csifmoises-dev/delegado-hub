@@ -68,8 +68,8 @@ void main() {
       'RUIZ SOL, LUIS',
       'NADIE VIO, PEPE',
     ]);
-    expect(rep.altasJub.map((r) => r.name), ['JUB UNO, ANA']);
-    expect(rep.altasAgs.map((r) => r.name), ['MIXTO DOS, ROSA']);
+    expect(rep.altasJub.map((r) => r.name), ['JUB UNO, ANA', 'MIXTO DOS, ROSA']);
+    expect(rep.altasAgs, isEmpty);
     expect(rep.mismoNombre.length, 1);
     expect(rep.mismoNombre.single.contains('99999999Z'), isTrue);
   });
