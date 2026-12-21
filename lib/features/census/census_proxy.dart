@@ -9,24 +9,39 @@ import 'package:http/http.dart' as http;
 const _url =
     'https://script.google.com/macros/s/AKfycbxe6YelenU5E24Vs5Ddj8u-hT3Xtd9sBiiIC3WIVlGwrCTIMc4Pdco3Hzdvs_3pLyJOKQ/exec';
 
-const _limit = Duration(seconds: 60);
+const _limit = Duration(minutes: 5);
+
+class _Tiempo implements Exception {}
+
+const _ocupado = 'otra operación en curso';
+const _idempotentes = {'syncCenso', 'bajasGen'};
 
 Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
-  try {
-    return await _once(body);
-  } on StateError {
-    rethrow;
-  } catch (_) {
+  var ocupado = 0;
+  var tiempos = 0;
+  var red = 0;
+  while (true) {
     try {
       return await _once(body);
-    } on StateError {
+    } on _Tiempo {
+      // Google puede seguir ejecutando: solo se repiten pasos que no duplican.
+      if (!_idempotentes.contains(body['action']) || ++tiempos > 2) {
+        throw StateError('El censo tarda demasiado en responder (v7).');
+      }
+      await Future.delayed(const Duration(minutes: 1));
+    } on StateError catch (e) {
+      if (e.message.contains(_ocupado) && ++ocupado <= 6) {
+        await Future.delayed(const Duration(seconds: 30));
+        continue;
+      }
       rethrow;
     } catch (e) {
-      throw StateError('Sin conexión con el censo (v6, ${e.runtimeType}).');
+      if (++red > 1) {
+        throw StateError('Sin conexión con el censo (v7, ${e.runtimeType}).');
+      }
     }
   }
 }
-
 Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
   final token = await FirebaseAuth.instance.currentUser?.getIdToken();
   if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
@@ -37,7 +52,7 @@ Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
       .timeout(
         _limit,
         onTimeout: () =>
-            throw StateError('El censo tarda demasiado en responder (v6).'),
+            throw _Tiempo(),
       );
   // En Windows/Android la redirección de Apps Script (302) no se sigue sola
   // tras un POST: se lee la respuesta con GET en la dirección indicada.
@@ -50,7 +65,7 @@ Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
         .timeout(
           _limit,
           onTimeout: () =>
-              throw StateError('El censo tarda demasiado en responder (v6).'),
+              throw _Tiempo(),
         );
     saltos++;
   }

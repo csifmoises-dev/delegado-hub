@@ -217,6 +217,7 @@ SyncReport analyzeCensoSync(
   List<CensusPerson> gen, {
   DateTime? corte,
   List<CensusPerson> desaf = const [],
+  List<CensusPerson> bajasGen = const [],
 }) {
   final rep = SyncReport()..fileRows = file.length;
   final limite = corte ?? DateTime(2026, 12, 9);
@@ -412,6 +413,26 @@ SyncReport analyzeCensoSync(
   rep.altasAgs.removeWhere(dudas.contains);
   rep.altasJub.removeWhere(dudas.contains);
   rep.altasGen.removeWhere(dudas.contains);
+    if (bajasGen.isNotEmpty) {
+      final bDnis = <String>{};
+      final bPhones = <String, List<String>>{};
+      for (final x in bajasGen) {
+        final d = _dni(x.dni);
+        if (d.isNotEmpty) bDnis.add(d);
+        final t = _tel(x.phone);
+        if (t.isNotEmpty) bPhones.putIfAbsent(t, () => []).add(x.name);
+      }
+      rep.altasGen.removeWhere((r) {
+        final d = _dni(r.dni);
+        if (d.isNotEmpty && bDnis.contains(d)) return true;
+        for (final n in bPhones[_tel(r.phone)] ?? const <String>[]) {
+          if (nameMatch(n, r.name) > 0 || _phoneNameScore(n, r.name) > 0) {
+            return true;
+          }
+        }
+        return false;
+      });
+    }
   return rep;
 }
 

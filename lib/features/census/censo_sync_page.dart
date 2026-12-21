@@ -32,6 +32,8 @@ class CensoSyncPage extends ConsumerStatefulWidget {
 
 class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
   SyncReport? _report;
+  Uint8List? _bytes;
+  bool _soloRevisar = false;
   String? _fileName;
   String? _error;
   bool _busy = false;
@@ -80,6 +82,8 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
   }
 
   Future<void> _analyze(Uint8List bytes, String name) async {
+    _bytes = bytes;
+    _soloRevisar = false;
     final rows = readCensoFile(bytes);
     if (rows.isEmpty) {
       _error = 'El archivo no tiene filas válidas.';
@@ -98,7 +102,12 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
     try {
       desaf = await ref.read(desafiliadosProvider.future);
     } catch (_) {}
-    _report = analyzeCensoSync(rows, ags, gen, desaf: desaf);
+    var bajasGen = const <CensusPerson>[];
+    try {
+      ref.invalidate(bajasGenProvider);
+      bajasGen = await ref.read(bajasGenProvider.future);
+    } catch (_) {}
+    _report = analyzeCensoSync(rows, ags, gen, desaf: desaf, bajasGen: bajasGen);
     _fileName = name;
   }
 
@@ -374,7 +383,7 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
     final pasos = <(String, String, List<Map<String, String>>, int)>[
       ('Altas del AGS Sur', 'altasAgs', [for (final r in rep.altasAgs) _row(r)], 3),
       ('Jubilados del AGS Sur', 'jubAgs', [for (final r in rep.altasJub) _row(r)], 5),
-      ('Altas del Provincial', 'altasProv', [for (final r in rep.altasGen) _row(r)], 50),
+      ('Altas del Provincial', 'altasProv', [for (final r in rep.altasGen) _row(r)], 15),
       (
         'Relleno de DNI',
         'dni',
@@ -382,7 +391,7 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
           for (final x in rep.dniFills)
             {'dni': x.value, 'tel': x.person.phone, 'name': x.person.name},
         ],
-        50,
+        15,
       ),
       (
         'Bajas del Provincial',
@@ -391,7 +400,7 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
           for (final p in rep.genMissing)
             {'dni': p.dni, 'tel': p.phone, 'name': p.name},
         ],
-        20,
+        10,
       ),
     ];
     final lineas = [
@@ -441,7 +450,7 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
       await syncCensoProxy(id, 'copia', const [], simular: false);
       for (final p in pasos) {
         if (p.$3.isEmpty) continue;
-        var sin = 0;
+        var sin = 0, ya = 0;
         for (var i = 0; i < p.$3.length; i += p.$4) {
           final fin = i + p.$4 > p.$3.length ? p.$3.length : i + p.$4;
           if (mounted) {
@@ -467,14 +476,17 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
             rev = r.revisar;
           }
           if (avisos.any((a) => a.contains('SIMULACRO'))) simulado = true;
-          revisar.addAll(rev);
-          sin += rev.length;
+          final yaEst = rev.where((a) => a.contains('ya está en el')).toList();
+          final reales = rev.where((a) => !a.contains('ya está en el')).toList();
+          ya += yaEst.length;
+          revisar.addAll(reales);
+          sin += rev.where((a) => !a.contains('ya está en el')).length;
         }
-        resumen.add('${p.$1}: ${p.$3.length} · sin hacer: $sin');
+        resumen.add('${p.$1}: ${p.$3.length} · ya estaban: $ya · sin hacer: $sin');
       }
       ref.invalidate(bajasGenProvider);
-      ref.read(censusProviderFor(censusSources.first).notifier).loadFromGoogle();
-      ref.read(censusProviderFor(censusSources.last).notifier).loadFromGoogle();
+      
+      
       if (!mounted) return;
       await _mostrar(
         'Resultado',
@@ -482,7 +494,13 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
         '${resumen.join('\n')}'
         '${revisar.isEmpty ? '' : '\n\nSin hacer (revísalos):\n${revisar.take(100).join('\n')}'}',
       );
-      if (!simulado && mounted) setState(() => _report = null);
+      if (!simulado && mounted && _bytes != null) {
+        setState(() => _syncMsg = 'Recalculando informe…');
+        await ref.read(censusProviderFor(censusSources.first).notifier).loadFromGoogle();
+        await ref.read(censusProviderFor(censusSources.last).notifier).loadFromGoogle();
+        await _analyze(_bytes!, _fileName ?? 'censo');
+        if (mounted) setState(() => _soloRevisar = true);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _error =
@@ -502,7 +520,7 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
       await exportSyncPdf(
         _fileName ?? 'censo',
         '${_summary(rep)}\n$_legend',
-        _secs(rep),
+        [for (final s in _secs(rep)) if (!_soloRevisar || s.$1.contains('(REVISAR)')) s],
       );
     } catch (e) {
       if (mounted) setState(() => _error = 'No se pudo crear el PDF: $e');
@@ -625,13 +643,27 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
                     label: Text(
                       _pdfBusy
                           ? 'Creando PDF…'
-                          : 'Descargar PDF con todos los listados',
+                          : (_soloRevisar ? 'Descargar PDF solo de lo pendiente de revisar' : 'Descargar PDF con todos los listados'),
                     ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 const SizedBox(height: 8),
-                for (final s in _secs(rep)) _tile(s.$1, s.$3),
+                if (_soloRevisar) ...[
+                  const Text(
+                    'Sincronización hecha. Solo se muestra lo que debes REVISAR.',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => setState(() => _soloRevisar = false),
+                      child: const Text('Ver informe completo'),
+                    ),
+                  ),
+                ],
+                for (final s in _secs(rep))
+                  if (!_soloRevisar || s.$1.contains('(REVISAR)')) _tile(s.$1, s.$3),
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: (_pdfBusy || _syncBusy) ? null : () => _sincronizar(rep),

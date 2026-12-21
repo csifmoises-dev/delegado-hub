@@ -1,200 +1,106 @@
 <!-- docs/estado.md -->
-# Estado (actualizado 07/12/2026)
+# Estado (simplificado 18/12/2026)
 
 ## Proyecto
-App de difusión de mensajes para delegados de CSIF (AGS Sur de Sevilla). Flutter (Windows, Android y web), Firebase en la UE, Telegram (bot en canales) y WhatsApp semiautomático. Reglas completas en CLAUDE.md.
+App de difusión para delegados de CSIF (AGS Sur de Sevilla). Flutter (Windows, Android, web), Firebase en la UE, Telegram (bot en canales) y WhatsApp semiautomático. Reglas en CLAUDE.md; ideas en ideas.md.
 
 ## Entorno
-- Windows 11, VS Code, carpeta: C:\Programacion\GrupoDifusion\delegado_hub (ejecutar siempre los comandos desde aquí).
-- Instalados: Git, Flutter, Android Studio, Visual Studio, Node.js, firebase-tools, flutterfire_cli.
-- Firebase: proyecto delegado-hub-csif (Auth correo/contraseña y Firestore en Europa). Web: https://delegado-hub-csif.web.app
-- Bot de Telegram (token fuera del código y de Git). Chat ID de pruebas en docs/ideas.md.
-- Censo: dos hojas de Google Sheets (AGS Sur = fuente maestra; General CSIF Sevilla). Credenciales en lib/core/security/google_config.dart (fuera de Git).
-- Web: el censo se lee y escribe por Apps Script "censo API" (cuenta csifagsss@gmail.com, login Firebase). Windows/Android: OAuth directo.
-- Apps Script: ALLOWED_EMAILS con csifagsss@gmail.com y csifmoises@gmail.com, nueva versión publicada.
+- Carpeta: C:\Programacion\GrupoDifusion\delegado_hub (ejecutar siempre desde aquí). Hay dos PCs; el segundo tiene Visual Studio 2026 (se borró build\windows una vez por el cambio de generador de CMake).
+- Firebase: proyecto delegado-hub-csif (Auth correo/contraseña, Firestore UE). Web: https://delegado-hub-csif.web.app
+- Censo: dos Google Sheets (AGS Sur = maestro; Provincial/General). Credenciales en lib/core/security/google_config.dart (fuera de Git). Web lee y escribe por Apps Script "censo API"; Windows/Android por OAuth directo. ALLOWED_EMAILS: csifagsss@gmail.com y csifmoises@gmail.com.
+- Apps Script (.gs): Code, Contactos, SyncAgenda, Baja, AltaGeneral, Recuperar (editados a mano en Google). Interruptores de simulación: ALTA_GENERAL_SIMULAR, RECUPERAR_SIMULAR, SIMULACRO.
+- Herramientas Python en tools\ (canales_auto, ocr_web_prueba). Carpetas de Drive: censo 1lxtzOJfqr45C61c80AcwObdlnvEpyrQG, traslados 1o01z0o_w0VloyVJipeoM6dkk1wo5d88r.
 
 ## Hecho
-- Tema y logo CSIF, login con roles Master/Delegado, Firestore con reglas.
-- Telegram: envío a canales, adjuntos múltiples, historial, Pendientes (bot) con reenvío copyMessage.
-- WhatsApp semiautomático (wa.me).
-- Censo: buscador, ficha editable con desplegables, categorías secundarias (columna CATEGORIAS SECUNDARIAS), altas, guardado en Drive, aviso de duplicados por DNI y teléfono.
-- Grupos leen del CENSO AGS Sur (ya no del CSV): criterios Ámbito, Centros, Vinculación, Categorías (principal o secundaria). O dentro de cada criterio, Y entre criterios. Solo afiliados activos.
-- Grupos automáticos: Todos, Hospitalaria, Primaria y uno por categoría. No duplica por nombre ni por criterios (auto_groups.dart). Los grupos por vinculación se crean a mano.
-- Grupo DESEMPLEADOS: 42 miembros. Los 42 de Google Contactos pasados al censo (39 altas con centro DESEMPLEADOS, vinculación DESEMPLEADO, estado ACTIVO; 3 existentes con DESEMPLEADOS añadido como categoría secundaria).
-- Grupos duplicados de enfermería y farmacia resueltos. Hoja LISTAS revisada. Categorías de desempleados completadas. sincronizar y normalización de centros revisados.
-- Test antiguo de grupos (CSV) borrado. Compilación de web, Windows y APK hecha y subida a GitHub.
+- Base: tema CSIF, login Master/Delegado (casilla "Recordar en este equipo"), Firestore con reglas.
+- Censo: buscador (también por teléfono), ficha editable, altas (también al General), avisos de duplicados, columna VALIDEZ DNI, pantalla Censo con AGS Sur / Provincial / Desafiliados.
+- Bajas: tres opciones (FIN_CONTRATO, FUERA_AGS, DESAFILIADO), recuperar desafiliados y "Eliminar definitivamente" (Baja.gs, Recuperar.gs).
+- Grupos: 106 (105 categorías SAS + Veterinario/a), secciones A1/A2/C1/C2 Sanitario y GyS, Grupo E, A4. Todos con canal de Telegram e inviteLink. PDF de grupos y de afiliados sin grupo (con columna Servicio).
+- Envío: Redactar (adjuntos, máx. 50, arrastrar y soltar), historial en una línea con más de 12 grupos, WhatsApp semiautomático, reintento solo de fallidos (sentTo).
+- Lectura de carteles: group_proposer.dart (nombre completo o sigla, más largo primero, nombres cortos, alias OCR, "ola/la" de ML Kit, ignora "carácter administrativo"). OCR: Windows 11, Android ML Kit (imagen original), web Tesseract.js en gris. Sin categoría reconocida queda a mano.
+- Pendientes App (Firestore compartido): añadir carteles (add_posters.dart), "Ver lectura", Limpiar. Menú "Difusión" con 4 botones; Ajustes = engranaje (solo Master).
+- Envío automático en código (auto_sender.dart, auto_settings.dart): cola con estados, espera configurable en avisos generales, funciona con la app abierta.
+- Token del bot: local primero y, si falta, desde Firestore settings/bot (allowBackup="false" en AndroidManifest).
+- Traslados (solo simulación): traslados_page.dart y matcher, con destinos AGS Sur 8218 y 8925.
+- Sincronizar > Censo (solo simulación): censo_sync.dart, censo_sync_page.dart y PDF con todos los listados.
 
-## Pendiente
-- El bot de Telegram pide el token en cada compilación: revisar dónde se guarda (buscar "token" en lib/). Comprobar si ocurre en web, Windows o Android.
-- Sesión Google caduca a los 7 días en modo "En pruebas"; Android necesitará otro login.
-- Probar en Android por USB (paso 28) y recibir archivos desde Compartir de WhatsApp.
-- Datos reales solo con el visto bueno del delegado de protección de datos de CSIF.
-- iOS solo vía web.
-- Duda abierta: ¿excluir de los grupos de su categoría a los desempleados? Ahora entran en los dos.
-- Seguridad: API_KEY escrita en Code.gs (clave web de Firebase, no secreta); no subir Code.gs a un repositorio público.
+## Reglas de Sincronizar > Censo (cerradas)
+- Casar por DNI o teléfono (clave máxima); nombre parecido = revisión.
+- Existentes: no se edita nada salvo DNI vacío o distinto (se pone el del archivo más reciente), teléfono vacío y centro vacío.
+- Altas: centro del AGS Sur al AGS Sur, resto al Provincial, empresa AREA SUR sin centro reconocido, al Provincial. JUBILADOS entran a No activos.
+- Ausentes: Provincial se quita del Provincial; AGS Sur caso a caso. En Contactos solo se pone la nota DESAFILIADO si ya existe.
+- Todo con simulación, resumen de cifras y copia de seguridad antes de escribir.
 
-## Siguiente paso
-Arreglar el token del bot. Después, paso 37: filtros combinados y listados en pantalla con exportación a PDF.
+## Pendiente (por prioridad)
+1. Sincronizar > Censo: separar ausentes (posibles desafiliados / alta posterior al 9-12), alta directa de jubilados, aviso "mismo nombre, otro DNI", formato de nombre APELLIDOS, NOMBRE, pantalla de revisión de ausentes y fase de escritura con Apps Script (necesita Scripts.txt). Leer la carpeta de Drive vía Apps Script.
+2. Traslados: acción en Apps Script (SIMULAR=true, copia), decidir Provincial → otra provincia, quitar el acceso antiguo en census_page.dart, revisar los "DNI coincide pero el nombre no", DNI de las personas sin DNI cruzable.
+3. Apps Script: publicar nueva versión (borrarFila_ por fila y nombre) y probar con persona de prueba. Comprobar que lee y escribe VALIDEZ DNI y añadirla al alta nueva.
+4. Envío automático: reglas de firestore.rules NO coinciden con lo que hace la app (pending sin update); no desplegar sin comparar con la consola. Servicio en primer plano para el APK (flutter_foreground_task), con batería en "Sin restricciones".
+5. Probar en APK (token del bot, login recordado, Varios) y en la web publicada (cartel 03.12, Urología). Primer envío real solo a un canal de pruebas.
+6. Leer PDF (pdfrx + OCR), subir _maxOcr (1500), quitar notas de diagnóstico ([Leido: ...], "Ver lectura", DNI coincide), selector de Pendientes por secciones (aparcado).
+7. Datos: sincronizarAgenda con SIMULACRO=false (261 contactos por crear), 31 afiliados sin categoría y 79 activos con categoría en blanco, 2 bajas antiguas (VIRGEN DEL ROCIO) a moverBajasAntiguas, 2 con ESTADO vacío, duplicados de MOISES en DESAFILIADOS, categorías por investigar (Bembibre, Vargas, García Martínez, Escudero Pazos).
+8. Paso 37: filtros combinados y listados con PDF (logo y colores CSIF).
+- Decisiones abiertas: personas cuya categoría no tiene grupo; excluir desempleados de su grupo de categoría; protección de datos de CSIF (datos reales, teléfonos de desafiliados); sesión Google caduca a los 7 días en "En pruebas".
 
-## Estructura de archivos
-- lib/main.dart, lib/app/ (app, auth_gate, home_page, theme)
-- lib/core/firebase/, lib/core/security/
-- lib/features/users/, contacts/, groups/ (group_model, group_members, auto_groups, group_terms, groups_repository, groups_page, group_form_page), census/, messages/, channels/
-- firebase.json y firestore.rules en la raíz
+## Seguridad
+- Datos personales solo en Sheets y agenda, nunca en Firebase. Tokens fuera de Git. API_KEY en Code.gs (clave web de Firebase, no secreta): no subir Code.gs a un repositorio público.
 
-## Cómo retomar en otra sesión
-Pega este archivo al principio de la conversación nueva junto con las reglas del rol (CLAUDE.md) y di: "Continuamos".
-Hecho paso A (canales): detector de canales de Telegram (channel_detector.dart), pantalla "Detectar canales" (link_channels_page.dart) y aviso "Falta canal" en Grupos. Todo lo hecho hasta ahora funciona.
-Nota: el modelo Group real usa areas, centers, categories y links (no criteria). Los grupos en formato antiguo no se pueden vincular hasta guardarlos de nuevo.
-Siguiente: paso B = Pendientes con solo 2 o 3 propuestas (sin listado enorme), botón "Elegir otro grupo", icono Dudas que parpadea e icono Enviados arriba a la derecha (caduca a 7 días). Archivos: telegram_inbox.dart, pending_page.dart, group_proposer.dart, repositorio nuevo de enviados, firestore.rules.
-Después: validar tabla de colectivos (A1, A2, C1, C2, Gestión y Servicios), palabras clave por grupo, reglas por tema (traslados, carrera profesional, bolsa, oposiciones), envío automático con la app abierta, canales generales TODOS y ACTIVOS.
-Abierto: Pendientes puede borrar de la cola de Telegram las actualizaciones de canal antes de que el detector las lea; token del bot que se pierde (revisar allowBackup en AndroidManifest); cuelgue al dar permisos en Android; commit de Git pendiente.
-Que en el archivo pendiente no mep onga todas las cateogrias, queiro el boton de Lanzados  o pendinets para poder mandar a la categoria q sea , pero con un desplegable no todo el lsitaod, q visualkmente queda muy feo.
+## Actualizacion 19/12/2026 (Sincronizar > Censo con el Censo Nuevo)
+- Nombres fijos: Censo Nuevo (archivo), Censo AGS Sur y Censo Provincial. AGS Sur esta dentro del Provincial: cada persona sale una sola vez y lo que se decide en AGS Sur se aplica tambien en el Provincial.
+- censo_sync.dart: los de AGS Sur no salen en "se quitarian del Provincial"; los fills no se duplican por estar en los dos censos; DNI existente distinto va a revisar (dniCambios); altas AREA SUR con centro no reconocido van al Provincial.
+- censo_sync_page.dart: 14 apartados ordenados (AGS SUR 1-4, PROVINCIAL 1-3, DATOS 1-7) con etiqueta [AUTOMATICO], [REVISAS TU] o [SOLO INFORMA]. Una sola lista (_secs) para pantalla y PDF.
+- Sigue todo en simulacion: la pantalla no escribe nada. 18/12: PDF en columnas.
+- Decisiones: los que solo estan en el Provincial y no en el Censo Nuevo se quitan solos (simulacion, copia y confirmacion); solo se revisan los de AGS Sur (posibles desafiliados: sigue / fuera del AGS / desafiliado). Fuera del AGS por otra provincia debe sacar tambien del Provincial (pendiente de corregir en la ficha).
+- Pendiente: botones de aplicar (simulacion, copia y confirmacion); eleccion para los posibles desafiliados; Fuera del AGS por otra provincia.
+- Los volcados que pide Claude van al portapapeles (Set-Clipboard), no a .txt.
 
-Ultimo comando ejcutado es este python crear_canales.py --crear --max 5 --excluir "Todos;Primaria;GESTION Y SERVICIOS COMUNES;ENFERMERA ESP.;EPIDEM. A.P.;TFA;Prueba"
+- 19/12/2026: las altas de AGS Sur tambien son altas en el Provincial; jubilados nuevos sin importancia. Pendiente 20/12: contrastar con las bajas de nuestro censo (bloque AGS SUR 5), decidir si tambien con la pestana DESAFILIADOS, sacar de las altas automaticas a quien coincide en nombre con alguien que ya tenemos (pasa a REVISAS TU), titulo de AGS SUR 1, comprobar que el PDF sale del codigo nuevo, limpiar estado.md, resubir CLAUDE.md al proyecto y valorar .gitignore para .bak y .txt.
 
-NEcesito crear el id canal de todos los grupos, estamos en proceso, seria el sigueinte paso.
-A.P.;TFA;Prueba"
-Grupos leídos en 'groups': 53
-Sin canal: 45
-[creado] TEC. FARMACIA -> -1005652595821
-[bot admin] TEC. FARMACIA
-[guardado en la app] TEC. FARMACIA
-[creado] TEC. DOCUMENTACION -> -1006096962080
-[bot admin] TEC. DOCUMENTACION
-[guardado en la app] TEC. DOCUMENTACION
-[creado] FEA OFTALMOLOGIA -> -1005967247459
-[bot admin] FEA OFTALMOLOGIA
-[guardado en la app] FEA OFTALMOLOGIA
-[creado] CELADOR -> -1005637723283
-[bot admin] CELADOR
-[guardado en la app] CELADOR
-[creado] PEON -> -1005997007173
-[bot admin] PEON
-[guardado en la app] PEON
-PS C:\Programacion\GrupoDifusion\delegado_hub\tools\canales_auto> 
-## PENDIENTE DE INVESTIGAR (recordar al retomar)
-- BEMBIBRE BLANCO, MARIA DEL PILAR (H. Valme, jefe de servicio, interina sustituta): categoría real desconocida. Provisional = Técnico/a Función Administrativa. Averiguar su categoría base.
-- VARGAS MUÑOZ, ENRIQUE JOSE (Dispositivo de Apoyo, "Gestión y Servicios Comunes"): categoría real desconocida.
-- GARCIA MARTINEZ, MANUEL (H. Valme) y ESCUDERO PAZOS, MARIA DOLORES (centro desconocido), ambos "MEDICO": averiguar especialidad.
+## Actualizacion 19/12/2026 (Afiliados otra provincia)
+- Decision: quien falta en el Censo Nuevo va por defecto a AFILIADOS OTRA PROVINCIA (provincia opcional: Almeria, Cadiz, Cordoba, Granada, Huelva, Jaen, Malaga, Fuera de Andalucia); DESAFILIADOS se marca a mano. Ambos salen de AGS Sur y del Provincial y quedan en la pestana DESAFILIADOS con MOTIVO BAJA (DESAFILIADO u OTRA PROVINCIA[: provincia]); en Contactos y agenda queda esa nota. Fuera del AGS = solo cambio de centro dentro de la provincia de Sevilla. Los 94 solo-Provincial pasan a otra provincia sin provincia.
+- Apps Script (a mano): Baja.gs con OTRA_PROVINCIA, NO_AFIL_SIMULAR = true, PROVINCIAS_OTRA, bajaMotivo_ y reclasificarDesaf_; Code.gs con accion reclasificar. Simulacion con MALAGA correcta. Sin publicar version nueva.
+- Ficha: tipo Afiliado otra provincia con selector de provincia (census_form_page.dart).
+- Pendiente: revisar proxy y provider; pantalla No afiliados Sevilla con dos pestanas (por MOTIVO BAJA); boton para pasar de un grupo a otro (reclasificar); bloques de sincronizacion AGS SUR 3 y PROVINCIAL 2 como "Pasan a Afiliados otra provincia" con selector por persona; poner NO_AFIL_SIMULAR = false y publicar tras probar con persona de prueba y copia de los dos censos.
+- 19/12/2026: pantalla Censo con boton NO AFILIADOS SEVILLA y dos pestanas (Desafiliados / Afiliados otra provincia, por MOTIVO BAJA). Ficha de no afiliados con boton Cambiar de grupo o provincia (accion reclasificar). Proxy y provider con reclasificarPersona. Buscador general separa los dos grupos. Pendiente: probar en simulacion, NO_AFIL_SIMULAR=false y publicar tras copia de censos; bloques de sincronizacion AGS SUR 3 y PROVINCIAL 2 como "Pasan a Afiliados otra provincia" con selector por persona.
+- 19/12/2026: jubilado = centro o empresa con JUBILAD (incluye el mezclado SANIDAD PARADOS/ JUBILADOS); SANIDAD PARADOS a secas sigue en el Provincial. Cambiado en census_jubilados_page.dart y censo_sync.dart (_esJubilado).
+- 19/12/2026: test censo_sync_block1_test.dart actualizado a la regla nueva (MIXTO DOS, ROSA es jubilado). Prueba 1 cerrada si analyze y test en verde. Siguiente: Prueba 2.
 
-## Recategorizar en la ficha del censo (nombre oficial exacto)
-- Médico/a de Familia: Rodríguez Izquierdo, Cortés Moreno, Espigares Jiménez, Palomino Páez, Pavón Gómez.
-- Epidemiólogo/a de Atención Primaria: Roldán López.
-- Farmacéutico/a de Atención Primaria: Fernández López, Framiñán Torres.
-- FEA Farmacia Hospitalaria: Panadero Ruz, Jiménez Bellido, Rosales Jaren.
-- Enfermero/a Especialista Familiar y Comunitaria: Barroso Rodríguez (confirmar).
-- Técnico/a Función Administrativa: Álvarez Villa (TFA), Romero Castillo, Cobo Muñoz, Jiménez Guerrero, Bembibre Blanco (provisional).
-- Administrativo/a: Amoreti Morales.
-- FEA Obstetricia y Ginecología: Salas Álvarez (MIR).
-- Médico/a de Familia en Unidades de Urgencia Hospitalaria / Servicios de Cuidados Críticos y Urgencias (SCCU): Donoso Guisado (grupo ya creado). Después borrar FEA URGENCIAS con borrar_duplicados.py.
-- Revisar las 79 personas activas con categoría en blanco (20 son DESEMPLEADOS).
-- Sin grupo en la lista, se mantienen: veterinarios, MEDICO DCCU, jefes.
-- Canales de Telegram: crear solo cuando el grupo tenga gente (crear_canales.py --crear --solo "NOMBRE" --max 1).
-Hecho: PDF de grupos y miembros (pestaña Grupos) y PDF de afiliados sin grupo (pestaña Sin grupo), en groups_pdf.dart. Reutiliza pdf y printing.
-Abierto: crear los canales de Telegram que faltan con crear_canales.py (--crear, por tandas).
+- 19/12/2026: Prueba 2 hecha: JUBILADOS muestra 1 en AGS Sur de Sevilla y 44 en Provincia de Sevilla. Siguiente: Prueba 4 (PDF de sincronizacion).
+- 20/12/2026: censo_sync: AGS SUR 3 prioritario y primero (llamar); AGS SUR 4 REVISAS TU con fecha alta; AGS SUR 5 AUTOMATICO (Rocio: salen de AGS, siguen en Provincial; actua al construir Aplicar); PROVINCIAL 3 y DATOS 7 eliminados (mismo nombre y otro DNI = alta normal); DATOS 2 y DATOS 4 solo AGS Sur; DATOS 5 sin desempleados; AGS SUR 2 = JUBILADOS (AGS Sur) y Provincial. Pendiente: encabezado del PDF solo en la primera pagina (censo_sync_pdf.dart).
+- 20/12/2026: PDF 07:48 validado con el codigo nuevo: orden PRIORITARIO, REVISAS TU, resto; AGS SUR 3=11, AGS SUR 4=12 con fecha alta, AGS SUR 1=17, AGS SUR 2=15, AGS SUR 5=2, PROVINCIAL 1=333 (incluye las dos Garcia, personas distintas por DNI), PROVINCIAL 2=94, DATOS 1=86, DATOS 2=1. DATOS 4/5, PROVINCIAL 3 y DATOS 7 ya no salen. Pendiente: encabezado solo en pagina 1 (censo_sync_pdf.dart, falta pegarlo); decidir si los jubilados mezclados (Martos Linero) salen de PROVINCIAL 2.
+## Actualizacion 20/12/2026 (sincronizar con el Censo Nuevo, cierre)
+- Informe: titulos sin numeracion; orden = REVISAR (desafiliados o traslados, altas recientes app, desafiliados que vuelven a afiliarse, datos erroneos DNI distinto y centro vacio solo AGS Sur) y despues AUTOMATICO (altas AGS Sur, altas jubilados, altas Provincial, bajas Provincial, relleno DNI y telefono). Ocultos: AGS SUR 5, PROVINCIAL 3, DATOS 5, DATOS 7. Cabecera del PDF solo en pagina 1. Jubilados (incluidos mixtos) no se quitan del Provincial. Mismo nombre y otro DNI = alta normal. Desempleados nunca rellenan centro.
+- Nombres de pantalla: "Otra area de Sevilla" (antes Fuera del AGS; valor interno FUERA_AGS); NO AFILIADOS SEVILLA (Desafiliados / Afiliados otra provincia, por MOTIVO BAJA, boton Cambiar de grupo); JUBILADOS (AGS Sur de Sevilla / Provincia de Sevilla; jubilado = centro o empresa con JUBILAD).
+- Apps Script: NO_AFIL_SIMULAR = true, sin publicar. Todo sigue en simulacion: la sincronizacion no escribe.
+- Pendiente: paso de aplicar (casillas, simular, aplicar con copia y confirmacion; resolver asegurarEnAgs_ con los 94); selector otra provincia por persona (desafiliado u otra provincia) en los posibles desafiliados y en las bajas; NO_AFIL_SIMULAR=false y publicar tras prueba con persona de prueba y copia de censos; Garcia Saura y Estefania a mano; 2 bajas antiguas VIRGEN DEL ROCIO; limpiar estado.md; resubir CLAUDE.md; .gitignore; firebase login; compilacion completa desde la carpeta correcta; proteccion de datos sobre telefonos de desafiliados.
+- 20/12/2026: bajas del Provincial: pestaña BAJAS en la hoja General (Baja.gs: bajasProvincial_, leerBajasGen_, recuperarBajaGen_; BAJAS_GEN_SIMULAR=true; acciones bajasGen/readBajasGen/recuperarBajaGen en doPost). No toca AGS Sur, Contactos ni agenda; omite a quien este en AGS Sur; copia de seguridad antes de escribir. App: Provincial con pestañas Activos/No activos (census_bajas_gen.dart), boton en Sincronizar. DISPOSITIVO DE APOYO a secas solo entra al AGS Sur si empresa AREA SUR (al aplicar, escribir DISPOSITIVO DE APOYO SUR DE SEVILLA). Pendiente: probar en simulacion, BAJAS_GEN_SIMULAR=false con persona de prueba y copia, PDF nuevo sin validar.
 
-Censo AGS Sur limpiado el 08-09/12/2026: 58 duplicados fusionados (se conserva la fila con DNI y las demás categorías pasan a secundarias), categorías normalizadas (Celador/a, Auxiliar Administrativo/a...), desempleados solo con centro DESEMPLEADOS y 31 categorías puestas. 20 desempleados añadidos a la hoja de Contactos.
-Pendiente: 31 afiliados sin categoría (17 de H. Valme y otros, 14 desempleados; incluye GESTION Y SERVICIOS y DESCONOCIDO), 3 con secundaria DESEMPLEADOS y centro H. VALME (BUENAVISTA, PEREZ DURAN, SALAS MORO), grupo DESEMPLEADOS a definir por Centros, revisar grupos con nombres de categoría antiguos, sincronizarAgenda aún en SIMULACRO (261 contactos por crear).
-Siguiente: sincronizarAgenda con SIMULACRO=false, después token del bot (paso 37 después).
+## Actualizacion 20/12/2026 (clasp)
+- Apps Script clonado con clasp en tools\apps_script (cuenta csifagsss@gmail.com, ignorado por Git). Herramienta tools\gs.ps1: -Indice, -Nombre f1,f2, -Pull. Sustituye a pedir Scripts.txt.
+- Sincronizar > Censo sigue en simulacion. Falta el boton que aplica los cambios automaticos (altas AGS Sur, jubilados, Provincial; bajas del Provincial; relleno de DNI y telefono) con simulacion, copia y confirmacion, y un PDF solo con lo pendiente.
+- Decision pendiente: las 93 solo-Provincial van a la pestaña BAJAS del Provincial o a Afiliados otra provincia.
+- BAJAS_GEN_SIMULAR = true (bajasGen acepta req.simular, sin efecto mientras el interruptor este en true). El deploy lo hace el usuario a mano.
 
-nciona:
-
-Acceso y datos: login con roles Master y Delegado, y censo (buscador, ficha editable, altas, avisos de duplicados, guardado en Drive).
-Grupos: 106 (105 categorías del SAS más Veterinario/a), con secciones A1/A2/C1/C2 Sanitario, A1/A2/C1/C2 GyS, Grupo E y Grupo A4. Se ven contraídos en Grupos y en Redactar.
-Canales: todos los grupos tienen canal de Telegram y enlace de invitación. TCAE tiene canal nuevo y Pinche ya tiene su enlace.
-Envío: Redactar con adjuntos, historial, WhatsApp semiautomático, y PDF de grupos y de afiliados sin grupo.
-Pendientes: recibe lo que llega al bot, con botón "Elegir grupo", chips por grupo y caducidad a 7 días.
-
-Pendiente: las tres tareas de abajo, y después sincronizarAgenda con SIMULACRO=false, el token del bot y el paso 37 (filtros combinados y PDF).
-
-Las tres tareas
-
-1. Interpretación del cartel. El cartel del 09.12.26 debería proponer solo 4 grupos:
-
-Epidemiólogo/a Atención Primaria
-Enfermero/a Especialista en Enfermería del Trabajo
-Enfermero/a Especialista en Enfermería de Salud Mental
-Téc. Salud Sanidad Ambiental
-
-Tu captura propone Enfermero/a y otras dos especialistas equivocadas, lo que sugiere que el código puntúa por palabras sueltas ("Enfermero/a", "Especialista"). Hay dos causas más:
-
-Los nombres que salen en la captura son los antiguos (Especialista Familiar…), así que ese móvil tiene la versión vieja.
-Los carteles no escriben igual que los grupos: "Epidemiólogo/a de Atención Primaria" y "Técnico/a de Salud en Sanidad Ambiental".
-
-La regla que te propongo: buscar nombres completos o alias, empezando por el más largo, y borrar del texto lo ya reconocido. Así "Celador/a Conductor/a" gasta esa frase y ya no puede activar "Celador/a". Vale para cualquier categoría futura que contenga a otra. No he visto group_proposer.dart, así que no puedo tocarlo todavía.
-
-2. Abrir la imagen desde Pendientes. Lo más natural es que al tocar el título ("Imagen") se abra a pantalla completa. Para eso necesito ver cómo guarda la imagen cada pendiente y de dónde saca el token del bot, que es el otro fallo abierto.
-
-3. Revisión de botones. Se hace pantalla por pantalla, empezando por functions_page.dart.
-## Actualización 11/12/2026
-- Grupos y canales cerrados: 106 grupos = 105 categorías del SAS + Veterinario/a, con nombre oficial. Todos tienen telegramChatId e inviteLink (TCAE con canal nuevo; Pinche con enlace generado con Telethon).
-- desired_groups.dart pasa a nombres oficiales (antes recreaba 14 grupos con nombres antiguos al cargar el censo). Los 14 antiguos se borran de Firestore con borrar_viejos.py. Comprobar que el total sigue en 106 tras abrir la app en cada dispositivo.
-- crear_canales.py: tabla ALIAS vaciada (copia en crear_canales.py.bak). Ya no queda nada por crear.
-- Secciones en Grupos y Redactar: A1/A2/C1/C2 Sanitario, A1/A2/C1/C2 GyS, Grupo E y Grupo A4 (Veterinario/a). Contraídas al abrir. Definidas en group_sections.dart.
-
-## Pendiente prioritario (por orden)
-1. Interpretación de carteles en Pendientes (group_proposer.dart): ver ideas.md.
-2. Abrir la imagen del pendiente al tocarla.
-3. Revisar botones y funcionalidades pantalla por pantalla (empezar por functions_page.dart).
-Después: sincronizarAgenda con SIMULACRO=false, token del bot, paso 37 (filtros y PDF).
-
-## Actualización 11/12/2026 (tarea 1)
-- Hecho: group_proposer.dart reescrito. Solo cuenta el nombre completo del grupo o su sigla (TCAE, TFA, TMFA, TMEI), el más largo primero, quitando del texto lo ya reconocido. Admite variantes de género y palabras de enlace (de, en, del...). Devuelve los grupos en el orden del cartel. Ya no mira centros ni ámbitos.
-- Pendiente de comprobar en la app: el cartel del 09.12.26 debe proponer solo 4 grupos. Los móviles con la versión vieja deben actualizarse.
-- Siguiente: tarea 2 (abrir la imagen del pendiente al tocarla), después tarea 3.
-
-
-## Resumen de sesión 11/12/2026 (para retomar en otro perfil)
-
-### Tarea 1 (propuesta de grupos en Pendientes): HECHA, falta probar en la app
-- group_proposer.dart reescrito: solo coincide el nombre completo del grupo o su sigla (tabla _aliases: TCAE, TFA, TFAD, TMFA, TMEI), el más largo primero, quitando del texto lo ya reconocido. Admite género (enfermero/a, enfermera) y palabras de enlace (de, en, del, la, y, para). Devuelve los grupos en el orden del cartel. Ya no usa centros ni ámbitos. Pasa flutter analyze.
-- pending_page.dart ya tenía _maxProposals = 8, no se tocó.
-- Comprobar: cartel del 09.12.26 debe proponer solo 4 grupos (Epidemiólogo/a Atención Primaria, Enfermero/a Especialista en Enfermería del Trabajo, Enfermero/a Especialista en Enfermería de Salud Mental, Téc. Salud Sanidad Ambiental). Los móviles con versión vieja deben actualizarse.
-- Pendientes: tarea 2 (abrir la imagen del pendiente al tocarla; necesita ver pending_repository.dart, telegram_inbox.dart, telegram_forwarder.dart, bot_token_store.dart, pubspec.yaml) y tarea 3 (revisar botones, empezando por functions_page.dart). Después: sincronizarAgenda con SIMULACRO=false, token del bot, paso 37.
-
-### Flujo de BAJA en la ficha del censo: EN CURSO
-Situación inicial: en la ficha, Estado ACTIVO/BAJA (con motivo y fecha automática). Al guardar con BAJA, el script (quitarBajas_) borraba a la persona de Contactos y de la agenda; en el AGS Sur la fila se quedaba con ESTADO=BAJA. El botón "Eliminar del censo" (borra de censo, contactos y agenda) se mantiene igual.
-Datos vistos: ambos censos ya tienen ESTADO, FECHA BAJA y MOTIVO BAJA. AGS Sur: 745 ACTIVO, 2 BAJA (motivo VIRGEN DEL ROCIO), 2 con ESTADO vacío. En el censo general la columna ESTADO está sucia (contiene categorías antiguas): no fiarse de ella.
-Decisiones del usuario (tres opciones al pulsar Baja):
-1. FIN DE CONTRATO: centro DESEMPLEADOS, vinculación en blanco, sigue activo en AGS Sur y en Contactos (notas vacías); mantiene sus categorías.
-2. FUERA DEL AGS (centro opcional): la fila pasa a la pestaña "FUERA DEL AGS" del AGS Sur; en el general se cambia CENTRO TRABAJO al centro indicado o a "FUERA DEL AGS"; en Contactos y agenda sigue con la nota "FUERA DEL AGS: <centro>" o "FUERA DEL AGS". No usar la palabra "traslado" en ningún sitio.
-3. DESAFILIADO: la fila pasa a la pestaña "DESAFILIADOS" (en AGS Sur y, por defecto, también en el general); en Contactos y agenda queda la nota "DESAFILIADO".
-Las pestañas extra no cuentan en el censo ni en los grupos (la app solo lee la primera).
-Hecho en Apps Script (a mano, no por PowerShell): doPost sustituido con la acción nueva "baja" (solo AGS Sur) y archivo nuevo Baja.gs (bajaPersona_, bajaMover_, bajaFilaGeneral_, bajaContactos_, bajaAgenda_, simularBaja). Con SIMULAR = true no escribe nada.
-Probado: simulación de FUERA_AGS con una persona de prueba, correcta (AGS Sur, general, Contactos y agenda localizados).
-Falta:
-- Simular FIN_CONTRATO y DESAFILIADO. Después, hacer copia de los dos censos en Drive y probar en real con una persona de prueba.
-- Publicar nueva versión del Apps Script.
-- App: añadir bajaPersonaProxy en census_proxy.dart (acción baja con tel, name, tipo, centro), método en el provider (hay que ver census_providers.dart) y, en census_form_page.dart, un cuadro con las tres opciones al elegir BAJA (centro opcional en FUERA DEL AGS), con confirmación y recarga del censo al terminar.
-- Decidir: mover a mano las 2 bajas antiguas (VIRGEN DEL ROCIO) a la pestaña FUERA DEL AGS y recuperar sus contactos; revisar las 2 personas con ESTADO vacío; consultar con protección de datos de CSIF si se conserva el teléfono de los desafiliados en la agenda.
-
-## Actualización 11/12/2026 (bajas, desafiliados y pantalla Censo)
-- Baja desde la ficha: Estado BAJA + Guardar abre un cuadro con tres opciones. FIN_CONTRATO (centro DESEMPLEADOS, vinculación vacía, sigue activo), FUERA_AGS (fila a la pestaña FUERA DEL AGS del AGS Sur; en el general cambia el centro; en Contactos y agenda queda con la nota "FUERA DEL AGS: centro") y DESAFILIADO (fila a la pestaña DESAFILIADOS en AGS Sur y general; nota DESAFILIADO). Apps Script: Baja.gs, acción baja.
-- Alta nueva: también se añade al general (AltaGeneral.gs, interruptor ALTA_GENERAL_SIMULAR). ESTADO queda vacío en el general. Eliminar del censo NO borra del general.
-- Recuperar desafiliado: Recuperar.gs (acciones readDesaf y recuperar, interruptor RECUPERAR_SIMULAR). Vuelve siempre al general; al AGS Sur solo si el centro está en las listas del AGS Sur (excluidos DESEMPLEADOS y FUERA DEL AGS). El centro se puede cambiar antes de confirmar. En Contactos y agenda se quita la nota DESAFILIADO: área = vinculación; fuera del área = "FUERA DEL AGS: centro". Si ya existe de nuevo por DNI o teléfono, no recupera.
-- App: pantalla Censo con tres botones (AGS Sur, Provincial, Desafiliados) y buscador general (3 letras mínimo, carga al empezar a escribir, resultados agrupados). Desafiliados en solo lectura con ficha y botón Recuperar (census_desaf.dart, census_desaf_page.dart, census_desaf_detail_page.dart, census_hub_page.dart). Buscador compacto y filtros en dos filas.
-- Corrección en Baja.gs: en FUERA_AGS se pasa el centro (ctr) a Contactos para no dejar DESEMPLEADOS.
-- Pendiente de probar: baja real con persona de prueba, recuperar en simulación y después en real (RECUPERAR_SIMULAR=false, copia de los dos censos y nueva versión del script). Decidir: las 2 bajas antiguas (VIRGEN DEL ROCIO) a la pestaña FUERA DEL AGS; las 2 personas con ESTADO vacío; protección de datos y teléfonos de desafiliados.
-- Sigue: tarea 2 (abrir imagen del pendiente), tarea 3 (botones), sincronizarAgenda, token del bot, paso 37.
-- Censo: botón 'Eliminar definitivamente' con confirmación en Activos, No activos y Desafiliados; envía eliminarTodo (borra de AGS Sur, General, DESAFILIADOS, contactos y agenda). Estado en ficha: 'Baja del AGS'. Pendiente: Desafiliado debe borrar del General, textos del diálogo de baja, quitar pestañas FUERA DEL AGS y DESAFILIADOS del General.
-
-- Censo: botón 'Eliminar definitivamente' con confirmación en Activos, No activos y Desafiliados; envía eliminarTodo (borra de AGS Sur, General, DESAFILIADOS, contactos y agenda). Estado en ficha: 'Baja del AGS'. Pendiente: Desafiliado debe borrar del General, textos del diálogo de baja, quitar pestañas FUERA DEL AGS y DESAFILIADOS del General.
-
-- Limpieza hecha: eliminadas pestaña FUERA DEL AGS (AGS Sur) y DESAFILIADOS (General). GAEL pasó al General con centro JEREZ. Hay duplicados de MOISES en DESAFILIADOS del AGS Sur (pendiente). Pendiente: moverBajasAntiguas (2 de VIRGEN DEL ROCIO).
-
-- Buscador del censo: ahora busca también por teléfono (matchesQuery en census_search.dart; últimos 9 dígitos, parcial desde 4 dígitos). Textos de ayuda actualizados.
-
-## Actualizacion 13/12/2026
-- Fase A (group_proposer.dart reescrito, test\group_proposer_test.dart): hecha, pendiente de visto bueno. proposeGroups solo devuelve grupos si la propuesta es segura. Siguiente: fase B (chips y boton Enviar en Pendientes, OCR tambien para lo que llega por el bot, subir limite de OCR).
-
-## Actualizacion 13/12/2026 (2)
-- Sin canal general TODOS: el aviso general (permisos, bolsa, VIH, carrera profesional, csif informa) se propone a todas las categorias con canal, sin repetir canal; traslados/concurso/OPE sin categorias no proponen nada.
-- Pendientes: campo sentTo en Firestore, al reintentar solo se envia a los grupos que faltan; los grupos sin canal no cuentan como fallo.
-- Historial: con mas de 12 grupos una sola linea (Enviado a X de Y grupos) mas los fallidos.
-- Pendiente de decidir: personas cuya categoria no tiene grupo.
-
-## Actualizacion 13/12/2026 (3)
-- OCR de Windows 11 integrado (ocr_mlkit.dart, via powershell.exe con script temporal; sin paquetes nuevos). Android sigue con ML Kit; web sin OCR. Nueva funcion readImageBytes en ocr_reader.
-- Redactar: al adjuntar JPG/PNG lee el cartel, usa group_proposer y marca grupos solo si la propuesta es segura. Boton Proponer grupos, nota con lo propuesto o lo no reconocido, confirmacion con mas de 12 grupos e historial en una linea.
-- Pendiente: usar el OCR tambien en Pendientes para lo que llega por el bot (descargar el archivo y leerlo en Windows), abrir imagen del pendiente, revisar botones.
+## Actualizacion 20/12/2026 (sincronizar censo)
+- Hecho en Apps Script (Alta, en Google, todo en simulacion): catSync_ y CAT_EQUIV_ (equivalencias de categoria, solo TCAE por ahora), altasSync_ (altas AGS Sur), altasJubiladosAgs_ (jubilados AGS Sur), altasProvincial_ (activos, jubilados y parados), rellenoDni_. Interruptores ALTAS_SYNC_SIMULAR, ALTAS_PROV_SIMULAR y RELLENO_SIMULAR = true. bajasProvincial_ ya existia (BAJAS_GEN_SIMULAR = true). Las cuatro simulaciones probadas OK.
+- Hecho en la app: readCensoFile lee tambien email, categoria, grupo y subgrupo (SyncRow con campos opcionales; copia censo_sync.dart.bak_campos). flutter analyze limpio. Ya no se usa el cambio de simular/limite en census_proxy.dart (restaurado).
+- Pendiente, en orden: (1) en doPost (Codigo) añadir la accion syncCenso con paso altasAgs/jubAgs/altasProv/dni (sin publicar version aun); (2) syncCensoProxy en census_proxy.dart; (3) boton REALIZAR SINCRONIZACION al final de censo_sync_page.dart (y quitar el boton suelto "Pasar N bajas"); (4) corregir el titulo "PROVINCIAL: BAJAS" (ahora pasan a No activos, no a Afiliados otra provincia); (5) probar con una persona real, copia de los dos censos, interruptores a false, publicar version nueva; (6) PDF solo con lo pendiente.
+- Decisiones abiertas: si los 15 jubilados del AGS Sur entran tambien en Contactos y agenda; ampliar CAT_EQUIV_ con los textos que salgan en el PDF de pendientes; relleno de telefono (no sale en el informe actual).
+- 20/12/2026: hecho (analyze limpio): accion syncCenso en doPost (Codigo, sin publicar version) y syncCensoProxy en census_proxy.dart (copia .bak_sync). Siguiente: boton REALIZAR SINCRONIZACION en censo_sync_page.dart.
+- 20/12/2026: hecho y probado en simulacion: jubilarContactos_ (Alta): el jubilado nuevo del AGS Sur, si ya esta en Contactos, pasa a Notes=JUBILADO; si no, no se crea; la agenda no se toca. Integrado en altasJubiladosAgs_. Siguiente: boton REALIZAR SINCRONIZACION en censo_sync_page.dart.
+- 20/12/2026: hecho (analyze y 36 tests en verde): boton REALIZAR SINCRONIZACION al final de censo_sync_page.dart (_sincronizar: resumen, confirmacion, copia unica, lotes, resultado). bajasGenProxy con parametro simular; quitado el boton suelto Pasar N bajas. Apps Script: paso copia en syncCenso. Copias .bak_boton. Todo sigue en simulacion. Pendiente: publicar version del script, probar con flutter run, quitar simulacion paso a paso.
+- 21/12/2026: probado el boton REALIZAR SINCRONIZACION en simulacion (flutter run): 17 altas AGS Sur (1 sin hacer: telefono de 8 digitos), 15 jubilados, 333 altas Provincial, 86 DNI, 93 bajas. Script publicado con syncCenso. Siguiente: pasar los interruptores a false de uno en uno (empezando por RELLENO_SIMULAR), publicando version tras cada cambio y repitiendo la sincronizacion.
+- 21/12/2026: probada en real la baja y la recuperacion de una persona en el Provincial (bajasProvincial_ y recuperarBajaGen_): OK. Siguiente: interruptores a false (RELLENO_SIMULAR, ALTAS_SYNC_SIMULAR, ALTAS_PROV_SIMULAR en Alta; BAJAS_GEN_SIMULAR en Codigo), publicar version y ejecutar REALIZAR SINCRONIZACION.
+- 21/12/2026: error al REALIZAR SINCRONIZACION: "El censo tarda demasiado" (60 s por llamada) y luego "Hay otra operación en curso" (el script de Google seguía con la tanda cortada y retenía el bloqueo). Llegó hasta la "P" en las altas del Provincial (unas 179 filas); faltan ~130-150 (de la "P" a la "Z"). Repetir es seguro: altasProvincial_ salta a quien ya está.
+- 21/12/2026: census_proxy.dart (copia .bak_espera): espera 5 min por llamada; si el script dice "otra operación en curso", espera 30 s y reintenta hasta 6 veces; si se agota el tiempo en syncCenso o bajasGen, espera 1 min y reintenta hasta 2 veces; el resto falla como antes. analyze limpio. Siguiente: tandas de 15 (altas Provincial y DNI) y 10 (bajas) en censo_sync_page.dart; después, espera del bloqueo de 60 s en altasProvincial_ y separar "ya estaba" de "sin hacer" en el resultado.
+- 21/12/2026: censo_sync_page.dart (copia .bak_tandas): tandas de 15 en altas del Provincial, 15 en relleno de DNI y 10 en bajas del Provincial (antes 50, 50 y 20). AGS Sur 3 y jubilados 5, igual. analyze limpio y 36 tests en verde.
+- 21/12/2026: Apps Script (Alta): espera del bloqueo tryLock de 60 s en altaEscribir_, altasProvincial_, altasJubiladosAgs_ y rellenoDni_ (antes 20 s). Comprobado con gs.ps1 -Pull: 4 con 60000 y 0 con 20000. ALTAS_SYNC_SIMULAR, ALTAS_PROV_SIMULAR y RELLENO_SIMULAR estan en false (escribe de verdad). Pendiente confirmar que se publico la version nueva.
+- 21/12/2026: siguiente: separar "ya estaba dada de alta" de "sin hacer" en el resultado final (app); repetir REALIZAR SINCRONIZACION para las altas de la P a la Z; BAJAS_GEN_SIMULAR sigue pendiente de pasar a false.
+- 21/12/2026: Apps Script con tryLock de 60 s publicado (version nueva confirmada).
+- 21/12/2026: censo_sync_page.dart (copia .bak_yaestaban): el resultado de REALIZAR SINCRONIZACION separa "ya estaban" (avisos "ya esta en el Provincial / AGS Sur") de "sin hacer". Resumen por paso: total · ya estaban · sin hacer. analyze limpio y 36 tests en verde.
+- 21/12/2026: siguiente: repetir REALIZAR SINCRONIZACION (altas del Provincial de la P a la Z, DNI y bajas; interruptores de Alta en false, BAJAS_GEN_SIMULAR pendiente). Despues, boton Plantilla AGS Sur de Sevilla y su contenido.
+- 21/12/2026: REALIZAR SINCRONIZACION en real: altas AGS Sur 1 sin hacer (CARBALLAR PIÑERO, DAVID, telefono 67031418 de 8 digitos; hay que corregirlo), altas Provincial 91 (todas parados SANIDAD PARADOS, van a la pestaña BAJAS con motivo PARADO), bajas Provincial 93 hechas. Los reintentos duplicaron parados en BAJAS (437 filas, 253 sobrantes, solo difirian en ULTIMA MODIFICACION): limpiados con limpiarDuplicadosBajasGen (LIMPIAR_BAJAS_SIMULAR vuelve a true), quedan 184 DNI. Copia en Drive: "COPIA Provincial antes de limpiar BAJAS".
+- 21/12/2026: Apps Script (Alta): altasProvincial_ mira tambien la pestaña BAJAS (var tb = recTab_(..., TAB_BAJAS_GEN); aviso "ya esta en el Provincial (BAJAS)"). Comprobado con gs.ps1 -Pull (1 coincidencia). Pendiente confirmar version publicada y la prueba: REALIZAR SINCRONIZACION debe dar "91 · ya estaban: 91 · sin hacer: 0" y BAJAS seguir en 184.
+- 21/12/2026: censo_sync_page.dart (copias .bak_revisar, .bak_revisar2, .bak_pdfrev): tras sincronizar se recalcula el informe con los mismos bytes del Censo Nuevo y se muestra solo lo REVISAR (boton "Ver informe completo"); el PDF sale solo con lo pendiente. Sin confirmar analyze y test de estos cambios.
+- 21/12/2026: pendiente: el informe no lee la pestaña BAJAS y sigue proponiendo las 91 altas; BAJAS_GEN_SIMULAR sigue sin pasar a false; resolver los 23 REVISAR (11 desafiliados o traslados, empezando por PASTOR MONTEAGUDO, SOLEDAD, que parece fallo de emparejamiento; 12 altas recientes de la app); despues, boton Plantilla AGS Sur de Sevilla y su contenido.
+- 21/12/2026: confirmado: version del script publicada con la correccion de BAJAS y BAJAS en 184 DNI. censo_sync.dart y censo_sync_page.dart (copias .bak_bajasgen): analyzeCensoSync acepta bajasGen (pestaña BAJAS del Provincial) y quita de altasGen a quien ya esta alli (por DNI, o telefono con nombre parecido); la pagina lee bajasGenProvider antes de calcular. analyze limpio y 36 tests en verde. Pendiente probar en pantalla que PROVINCIAL: ALTAS NUEVAS ya no propone las 91.
