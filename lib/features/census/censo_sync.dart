@@ -107,6 +107,10 @@ class SyncRow {
     required this.phone,
     required this.center,
     required this.company,
+    this.email = '',
+    this.category = '',
+    this.group = '',
+    this.subgroup = '',
   });
 
   final String name;
@@ -114,6 +118,10 @@ class SyncRow {
   final String phone;
   final String center;
   final String company;
+  final String email;
+  final String category;
+  final String group;
+  final String subgroup;
 }
 
 class SyncFill {
@@ -166,6 +174,10 @@ List<SyncRow> readCensoFile(Uint8List bytes) {
   final iCenter = head.indexWhere((x) => x == 'centro trabajo');
   final iCompany = head.indexWhere((x) => x == 'empresa');
   final iPhone = head.indexWhere((x) => x.startsWith('telefono'));
+  final iEmail = head.indexWhere((x) => x == 'e mail' || x == 'email');
+  final iCat = head.indexWhere((x) => x.startsWith('categoria'));
+  final iGroup = head.indexWhere((x) => x == 'grupo sector');
+  final iSub = head.indexWhere((x) => x == 'subgrupo sector');
   if (iName < 0 || iDni < 0) {
     throw const FormatException('Faltan las columnas de nombre y DNI');
   }
@@ -182,6 +194,10 @@ List<SyncRow> readCensoFile(Uint8List bytes) {
         phone: at(iPhone),
         center: at(iCenter),
         company: at(iCompany),
+        email: at(iEmail),
+        category: at(iCat),
+        group: at(iGroup),
+        subgroup: at(iSub),
       ),
     );
   }

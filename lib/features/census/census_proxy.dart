@@ -11,17 +11,14 @@ const _url =
 
 const _limit = Duration(seconds: 60);
 
-Future<Map<String, dynamic>> _call(
-  Map<String, dynamic> body, {
-  Duration limit = _limit,
-}) async {
+Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
   try {
-    return await _once(body, limit);
+    return await _once(body);
   } on StateError {
     rethrow;
   } catch (_) {
     try {
-      return await _once(body, limit);
+      return await _once(body);
     } on StateError {
       rethrow;
     } catch (e) {
@@ -30,10 +27,7 @@ Future<Map<String, dynamic>> _call(
   }
 }
 
-Future<Map<String, dynamic>> _once(
-  Map<String, dynamic> body,
-  Duration limit,
-) async {
+Future<Map<String, dynamic>> _once(Map<String, dynamic> body) async {
   final token = await FirebaseAuth.instance.currentUser?.getIdToken();
   if (token == null) throw StateError('Sesion caducada. Vuelve a entrar.');
   // Sin cabeceras propias: así la petición es "simple" y el navegador
@@ -41,7 +35,7 @@ Future<Map<String, dynamic>> _once(
   var r = await http
       .post(Uri.parse(_url), body: jsonEncode({...body, 'idToken': token}))
       .timeout(
-        limit,
+        _limit,
         onTimeout: () =>
             throw StateError('El censo tarda demasiado en responder (v6).'),
       );
@@ -54,7 +48,7 @@ Future<Map<String, dynamic>> _once(
     r = await http
         .get(Uri.parse(loc))
         .timeout(
-          limit,
+          _limit,
           onTimeout: () =>
               throw StateError('El censo tarda demasiado en responder (v6).'),
         );
@@ -198,17 +192,37 @@ Future<List<String>> recuperarBajaGenProxy(
   return _avisos(json);
 }
 
+/// Sincronizar censo: un paso del script (altasAgs, jubAgs, altasProv, dni).
+/// simular = true no escribe nada. copia = false evita repetir la copia en lotes.
+Future<({List<String> avisos, List<String> revisar})> syncCensoProxy(
+  String sheetId,
+  String paso,
+  List<Map<String, String>> lista, {
+  required bool simular,
+  bool copia = true,
+}) async {
+  final json = await _call({
+    'action': 'syncCenso',
+    'sheetId': sheetId,
+    'paso': paso,
+    'lista': lista,
+    'simular': simular,
+    'copia': copia,
+  });
+  final rev = (json['revisar'] as List?) ?? [];
+  return (avisos: _avisos(json), revisar: [for (final r in rev) '$r']);
+}
 Future<List<String>> bajasGenProxy(
   String sheetId,
   List<Map<String, String>> lista, {
-  required bool simular,
+  bool simular = true,
 }) async {
   final json = await _call({
     'action': 'bajasGen',
     'sheetId': sheetId,
     'lista': lista,
     'simular': simular,
-  }, limit: const Duration(minutes: 5));
+  });
   return _avisos(json);
 }
 

@@ -76,3 +76,6 @@ dist/
 tools/ocr_web_prueba/node_modules/
 tools/ocr_web_prueba/lib/
 tools/ocr_web_prueba/lang/
+
+# Apps Script clonado con clasp (lleva claves)
+tools/apps_script/

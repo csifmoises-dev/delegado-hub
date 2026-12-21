@@ -36,6 +36,8 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
   String? _error;
   bool _busy = false;
   bool _pdfBusy = false;
+  bool _syncBusy = false;
+  String _syncMsg = '';
   List<Map<String, String>>? _files;
   String? _listError;
   bool _listBusy = false;
@@ -338,76 +340,156 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
     ];
   }
 
-  Future<void> _showAvisos(String title, List<String> avisos) {
-    return showDialog<void>(
+  Future<void> _mostrar(String titulo, String texto) => showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(titulo),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(child: Text(texto)),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Aceptar'),
+        ),
+      ],
+    ),
+  );
+
+  Map<String, String> _row(SyncRow r) => {
+    'dni': r.dni,
+    'tel': r.phone,
+    'name': r.name,
+    'centro': r.center,
+    'empresa': r.company,
+    'email': r.email,
+    'categoria': r.category,
+    'grupo': r.group,
+    'subgrupo': r.subgroup,
+  };
+
+  Future<void> _sincronizar(SyncReport rep) async {
+    final id = censusSources.last.sheetId;
+    final pasos = <(String, String, List<Map<String, String>>, int)>[
+      ('Altas del AGS Sur', 'altasAgs', [for (final r in rep.altasAgs) _row(r)], 3),
+      ('Jubilados del AGS Sur', 'jubAgs', [for (final r in rep.altasJub) _row(r)], 5),
+      ('Altas del Provincial', 'altasProv', [for (final r in rep.altasGen) _row(r)], 50),
+      (
+        'Relleno de DNI',
+        'dni',
+        [
+          for (final x in rep.dniFills)
+            {'dni': x.value, 'tel': x.person.phone, 'name': x.person.name},
+        ],
+        50,
+      ),
+      (
+        'Bajas del Provincial',
+        'bajas',
+        [
+          for (final p in rep.genMissing)
+            {'dni': p.dni, 'tel': p.phone, 'name': p.name},
+        ],
+        20,
+      ),
+    ];
+    final lineas = [
+      for (final p in pasos)
+        if (p.$3.isNotEmpty) '• ${p.$1}: ${p.$3.length}',
+    ];
+    if (lineas.isEmpty) {
+      await _mostrar('Sincronizar', 'No hay cambios automáticos que aplicar.');
+      return;
+    }
+    final si = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title),
+        title: const Text('REALIZAR SINCRONIZACIÓN'),
         content: SizedBox(
           width: 480,
-          child: SingleChildScrollView(child: Text(avisos.join('\n'))),
+          child: SingleChildScrollView(
+            child: Text(
+              'Se van a hacer estos cambios:\n\n${lineas.join('\n')}\n\n'
+              'Antes se hace una copia de seguridad de los dos censos. '
+              'Lo marcado como REVISAR no se toca.',
+            ),
+          ),
         ),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Aceptar'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Aplicar'),
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _bajasGen(SyncReport rep) async {
-    final id = censusSources.last.sheetId;
-    final lista = [
-      for (final p in rep.genMissing)
-        {'dni': p.dni, 'tel': p.phone, 'name': p.name},
-    ];
+    if (si != true || !mounted) return;
     setState(() {
-      _pdfBusy = true;
+      _syncBusy = true;
+      _syncMsg = 'Copia de seguridad…';
       _error = null;
     });
+    final resumen = <String>[];
+    final revisar = <String>[];
+    var simulado = false;
     try {
-      final sim = await bajasGenProxy(id, lista, simular: true);
-      if (!mounted) return;
-      final resumen = sim.join('\n');
-      final si = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Bajas del Provincial: simulación'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Text(
-                '$resumen\n\n'
-                '¿Aplicarlo de verdad? Se hace copia de seguridad del '
-                'Provincial antes de escribir. No se toca AGS Sur, '
-                'contactos ni agenda. Se podrán recuperar.',
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Aplicar'),
-            ),
-          ],
-        ),
-      );
-      if (si != true || !mounted) return;
-      final avisos = await bajasGenProxy(id, lista, simular: false);
+      await syncCensoProxy(id, 'copia', const [], simular: false);
+      for (final p in pasos) {
+        if (p.$3.isEmpty) continue;
+        var sin = 0;
+        for (var i = 0; i < p.$3.length; i += p.$4) {
+          final fin = i + p.$4 > p.$3.length ? p.$3.length : i + p.$4;
+          if (mounted) {
+            setState(() => _syncMsg = '${p.$1}: $i de ${p.$3.length}…');
+          }
+          List<String> avisos;
+          List<String> rev;
+          if (p.$2 == 'bajas') {
+            avisos = await bajasGenProxy(id, p.$3.sublist(i, fin), simular: false);
+            rev = [
+              for (final a in avisos)
+                if (a.startsWith('OMITIDA')) a,
+            ];
+          } else {
+            final r = await syncCensoProxy(
+              id,
+              p.$2,
+              p.$3.sublist(i, fin),
+              simular: false,
+              copia: false,
+            );
+            avisos = r.avisos;
+            rev = r.revisar;
+          }
+          if (avisos.any((a) => a.contains('SIMULACRO'))) simulado = true;
+          revisar.addAll(rev);
+          sin += rev.length;
+        }
+        resumen.add('${p.$1}: ${p.$3.length} · sin hacer: $sin');
+      }
       ref.invalidate(bajasGenProvider);
+      ref.read(censusProviderFor(censusSources.first).notifier).loadFromGoogle();
       ref.read(censusProviderFor(censusSources.last).notifier).loadFromGoogle();
       if (!mounted) return;
-      await _showAvisos('Resultado', avisos);
+      await _mostrar(
+        'Resultado',
+        '${simulado ? 'EL SCRIPT SIGUE EN SIMULACIÓN: no se ha escrito nada.' : 'Sincronización terminada.'}\n\n'
+        '${resumen.join('\n')}'
+        '${revisar.isEmpty ? '' : '\n\nSin hacer (revísalos):\n${revisar.take(100).join('\n')}'}',
+      );
+      if (!simulado && mounted) setState(() => _report = null);
     } catch (e) {
-      if (mounted) setState(() => _error = 'No se pudieron pasar las bajas: $e');
+      if (mounted) {
+        setState(() => _error =
+            'La sincronización se paró: $e. Hecho hasta ahora: ${resumen.join(' | ')}');
+      }
     } finally {
-      if (mounted) setState(() => _pdfBusy = false);
+      if (mounted) setState(() => _syncBusy = false);
     }
   }
 
@@ -548,19 +630,15 @@ class _CensoSyncPageState extends ConsumerState<CensoSyncPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                if (rep.genMissing.isNotEmpty)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      onPressed: _pdfBusy ? null : () => _bajasGen(rep),
-                      icon: const Icon(Icons.archive),
-                      label: Text(
-                        'Pasar ${rep.genMissing.length} bajas a No activos del Provincial',
-                      ),
-                    ),
-                  ),
                 const SizedBox(height: 8),
                 for (final s in _secs(rep)) _tile(s.$1, s.$3),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: (_pdfBusy || _syncBusy) ? null : () => _sincronizar(rep),
+                  icon: const Icon(Icons.sync),
+                  label: Text(_syncBusy ? _syncMsg : 'REALIZAR SINCRONIZACIÓN'),
+                ),
+                const SizedBox(height: 24),
               ],
             ],
           ),
