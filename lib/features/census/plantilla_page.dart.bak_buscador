@@ -1,0 +1,339 @@
+// lib/features/census/plantilla_page.dart
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
+
+import 'census_form_page.dart';
+import 'census_person.dart';
+import 'census_providers.dart';
+import 'census_proxy.dart';
+import 'census_search.dart';
+import 'census_source.dart';
+import 'traslados_matcher.dart';
+
+class PlantillaRow {
+  const PlantillaRow({
+    required this.name,
+    required this.dni,
+    required this.off,
+    required this.d4,
+    required this.center,
+    required this.link,
+    required this.category,
+    required this.pct,
+  });
+  final String name;
+  final String dni;
+  final int off;
+  final String d4;
+  final String center;
+  final String link;
+  final String category;
+  final int? pct;
+}
+
+int? _pct(String s) {
+  final n = double.tryParse(s.replaceAll('%', '').replaceAll(',', '.').trim());
+  if (n == null) return null;
+  if (!s.contains('%') && n <= 1) return (n * 100).round();
+  return n.round();
+}
+
+List<PlantillaRow> readPlantilla(Uint8List bytes) {
+  final dec = SpreadsheetDecoder.decodeBytes(bytes);
+  final out = <PlantillaRow>[];
+  final seen = <String>{};
+  for (final t in dec.tables.values) {
+    final rows = t.rows;
+    var hi = -1;
+    for (var k = 0; k < rows.length && k < 10; k++) {
+      final h = [for (final c in rows[k]) foldText('${c ?? ''}').trim()];
+      if (h.contains('dni') && h.contains('nombre')) {
+        hi = k;
+        break;
+      }
+    }
+    if (hi < 0) continue;
+    final head = [for (final c in rows[hi]) foldText('${c ?? ''}').trim()];
+    final iName = head.indexOf('nombre');
+    final iDni = head.indexOf('dni');
+    final iCat = head.indexWhere((h) => h.contains('categoria'));
+    final iLink = head.indexWhere((h) => h.contains('vinculacion'));
+    final iCen = head.indexWhere((h) => h.contains('centro'));
+    final iJor = head.indexWhere((h) => h.contains('prof'));
+    for (final r in rows.skip(hi + 1)) {
+      String at(int i) => i >= 0 && i < r.length ? '${r[i] ?? ''}'.trim() : '';
+      final name = at(iName);
+      final w = dniWindow(at(iDni));
+      if (name.isEmpty || w == null) continue;
+      if (!seen.add('${w.off}:${w.d4}:${foldText(name)}')) continue;
+      out.add(
+        PlantillaRow(
+          name: name,
+          dni: at(iDni),
+          off: w.off,
+          d4: w.d4,
+          center: at(iCen),
+          link: at(iLink),
+          category: at(iCat),
+          pct: _pct(at(iJor)),
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+Map<String, List<CensusPerson>> _idx(List<CensusPerson> list) {
+  final m = <String, List<CensusPerson>>{};
+  for (final p in list) {
+    if (!p.isActive) continue;
+    final d = p.dni.toUpperCase().replaceAll(RegExp(r'[\s\-.]'), '');
+    if (d.length != 9) continue;
+    for (final off in const [3, 4]) {
+      final s = d.substring(off, off + 4);
+      if (RegExp(r'^\d{4}$').hasMatch(s)) {
+        m.putIfAbsent('$off:$s', () => []).add(p);
+      }
+    }
+  }
+  return m;
+}
+
+CensusPerson? _best(Map<String, List<CensusPerson>> idx, PlantillaRow r) {
+  CensusPerson? best;
+  var bs = 0;
+  for (final p in idx['${r.off}:${r.d4}'] ?? const <CensusPerson>[]) {
+    final s = nameMatch(p.name, r.name);
+    if (s > bs) {
+      best = p;
+      bs = s;
+    }
+  }
+  return best;
+}
+
+class _Item {
+  const _Item(this.row, this.person, this.source);
+  final PlantillaRow row;
+  final CensusPerson? person;
+  final CensusSource? source;
+}
+
+class PlantillaPage extends ConsumerStatefulWidget {
+  const PlantillaPage({super.key});
+
+  @override
+  ConsumerState<PlantillaPage> createState() => _PlantillaPageState();
+}
+
+class _PlantillaPageState extends ConsumerState<PlantillaPage> {
+  final _items = <_Item>[];
+  bool _busy = true;
+  String? _error;
+  String _file = '';
+  String _q = '';
+  int _f = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await fetchCarpetaProxy('plantilla');
+      if (list.isEmpty) {
+        throw StateError('No hay archivos en la carpeta de la plantilla.');
+      }
+      final f = list.first;
+      final rows = readPlantilla(
+        await fetchArchivoProxy('plantilla', f['id'] ?? ''),
+      );
+      if (rows.isEmpty) throw StateError('El archivo no tiene filas válidas.');
+      final ags = censusSources.first, gen = censusSources.last;
+      await ref.read(censusProviderFor(ags).notifier).autoLoad();
+      await ref.read(censusProviderFor(gen).notifier).autoLoad();
+      final ia = _idx(ref.read(censusProviderFor(ags)).people);
+      final ig = _idx(ref.read(censusProviderFor(gen)).people);
+      final items = <_Item>[];
+      for (final r in rows) {
+        final a = _best(ia, r);
+        if (a != null) {
+          items.add(_Item(r, a, ags));
+          continue;
+        }
+        final g = _best(ig, r);
+        items.add(_Item(r, g, g == null ? null : gen));
+      }
+      if (!mounted) return;
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(items);
+        _file = '${f['name']} · ${f['updated']}';
+        _busy = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = '$e';
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Widget _chip(String t, Color c) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: c.withValues(alpha: 0.15),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(t, style: Theme.of(context).textTheme.labelMedium),
+  );
+
+  Widget _tile(_Item it) {
+    final r = it.row;
+    final afil = it.person != null;
+    final base = afil ? Colors.green.shade700 : Colors.grey.shade600;
+    final red = r.pct != null && r.pct! < 100;
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 10),
+      color: afil ? Colors.green.shade50 : Colors.grey.shade200,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: base.withValues(alpha: 0.4)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(afil ? Icons.verified : Icons.person_outline, color: base),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.name,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        '${r.dni}  ·  ${r.center}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                _chip(afil ? 'AFILIADO' : 'NO AFILIADO', base),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (r.link.isNotEmpty) _chip(r.link, base),
+                if (r.category.isNotEmpty) _chip(r.category, base),
+                if (r.pct != null)
+                  _chip('Jornada ${r.pct}%', red ? Colors.orange : base),
+              ],
+            ),
+            if (afil)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.badge_outlined),
+                  label: Text(
+                    'Ver ficha (${it.source == censusSources.first ? 'AGS Sur' : 'Provincial'})',
+                  ),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          CensusFormPage(person: it.person!, source: it.source!),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = foldText(_q);
+    final shown = [
+      for (final it in _items)
+        if ((_f == 0 || (_f == 1) == (it.person != null)) &&
+            (q.isEmpty ||
+                foldText(it.row.name).contains(q) ||
+                foldText(it.row.center).contains(q)))
+          it,
+    ];
+    final afil = _items.where((i) => i.person != null).length;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Plantilla AGS Sur de Sevilla')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: _busy
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_file, style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                        'Plantilla: ${_items.length} · Afiliados: $afil · No afiliados: ${_items.length - afil}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        onChanged: (v) => setState(() => _q = v),
+                        decoration: const InputDecoration(
+                          hintText: 'Buscar por nombre o centro',
+                          prefixIcon: Icon(Icons.search),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final e in const ['Todos', 'Afiliados', 'No afiliados'].indexed)
+                            ChoiceChip(
+                              label: Text(e.$2),
+                              selected: _f == e.$1,
+                              onSelected: (_) => setState(() => _f = e.$1),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ListView.builder(
+                          itemCount: shown.length,
+                          itemBuilder: (_, i) => _tile(shown[i]),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}

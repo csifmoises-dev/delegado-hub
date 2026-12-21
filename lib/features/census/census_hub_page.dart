@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'censo_sync_page.dart';
+import 'census_bajas_gen.dart';
 import 'census_desaf.dart';
 import 'census_desaf_detail_page.dart';
 import 'census_desaf_page.dart';
@@ -14,6 +15,7 @@ import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
+import 'plantilla_page.dart';
 import 'traslados_page.dart';
 
 const _minChars = 3;
@@ -96,17 +98,75 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
     ];
   }
 
+  void _openBajaGen(CensusPerson p) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => CensusBajaGenPage(person: p)),
+    );
+  }
+
+  List<Widget> _plantillaSection(
+    BuildContext context,
+    List<PlantillaItem> items,
+  ) {
+    if (items.isEmpty) return [];
+    final cs = Theme.of(context).colorScheme;
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 6, left: 4),
+        child: Text(
+          items.length > _maxPerPart
+              ? 'Plantilla · No afiliados · ${items.length} (se muestran $_maxPerPart)'
+              : 'Plantilla · No afiliados · ${items.length}',
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.w800, color: cs.primary),
+        ),
+      ),
+      for (final it in items.take(_maxPerPart)) PlantillaTile(item: it),
+    ];
+  }
+
   Widget _results(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final sa = ref.watch(censusProviderFor(_ags));
     final sg = ref.watch(censusProviderFor(_gen));
     final sd = ref.watch(desafiliadosProvider);
-    final loading = sa.loading || sg.loading || sd.isLoading;
+    final sb = ref.watch(bajasGenProvider);
+    final sp = ref.watch(plantillaProvider);
+    final loading =
+        sa.loading || sg.loading || sd.isLoading || sb.isLoading || sp.isLoading;
+    final bajasGen = sb.value ?? const <CensusPerson>[];
+    final plant = [
+      for (final it in sp.value?.items ?? const <PlantillaItem>[])
+        if (!it.afiliado && plantillaMatches(it, _query)) it,
+    ];
     final desaf = sd.value ?? const <CensusPerson>[];
 
     final children = <Widget>[
-      ..._section(context, 'AGS Sur', sa.people, (p) => _open(p, _ags)),
-      ..._section(context, 'Provincial', sg.people, (p) => _open(p, _gen)),
+      ..._section(
+        context,
+        'AGS Sur',
+        [for (final p in sa.people) if (!esJubilado(p)) p],
+        (p) => _open(p, _ags),
+      ),
+      ..._section(
+        context,
+        'Provincial',
+        [for (final p in sg.people) if (!esJubilado(p)) p],
+        (p) => _open(p, _gen),
+      ),
+      ..._section(context, 'Provincial · No activos', bajasGen, _openBajaGen),
+      ..._section(
+        context,
+        'Jubilados · AGS Sur',
+        [for (final p in sa.people) if (esJubilado(p)) p],
+        (p) => _open(p, _ags),
+      ),
+      ..._section(
+        context,
+        'Jubilados · Provincia',
+        [for (final p in sg.people) if (esJubilado(p)) p],
+        (p) => _open(p, _gen),
+      ),
       ..._section(
         context,
         'Desafiliados',
@@ -124,6 +184,8 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
       if (sa.error != null) 'AGS Sur: ${sa.error}',
       if (sg.error != null) 'Provincial: ${sg.error}',
       if (sd.hasError) 'No afiliados: ${sd.error}',
+      if (sb.hasError) 'Provincial No activos: ${sb.error}',
+      if (sp.hasError) 'Plantilla: ${sp.error}',
     ];
 
     return ListView(
@@ -139,8 +201,14 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Text(e, style: TextStyle(color: cs.error)),
           ),
+        if (sp.hasError)
+          TextButton(
+            onPressed: () => ref.invalidate(plantillaProvider),
+            child: const Text('Reintentar plantilla'),
+          ),
         ...children,
-        if (!loading && children.isEmpty && errors.isEmpty)
+        ..._plantillaSection(context, plant),
+        if (!loading && children.isEmpty && plant.isEmpty && errors.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),
             child: Center(child: Text('Sin resultados')),
@@ -164,6 +232,15 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
           ),
           const SizedBox(height: 16),
         ],
+        _HubButton(
+          title: 'PLANTILLA AGS SUR DE SEVILLA',
+          subtitle: 'Plantilla del área: afiliados en verde, no afiliados en gris',
+          icon: Icons.groups,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const PlantillaPage()),
+          ),
+        ),
+        const SizedBox(height: 16),
         _HubButton(
           title: 'NO AFILIADOS SEVILLA',
           subtitle: 'Desafiliados y afiliados de otra provincia (solo lectura)',
@@ -251,7 +328,7 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
                   onChanged: _onChanged,
                   decoration: InputDecoration(
                     hintText:
-                        'Buscar en las tres listas (nombre, DNI o teléfono)',
+                        'Buscar en todos los listados (nombre, DNI o teléfono)',
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                     suffixIcon: _query.isEmpty

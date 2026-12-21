@@ -1,8 +1,9 @@
-﻿// lib/app/app.dart
+// lib/app/app.dart
 import 'package:material_ui/material_ui.dart';
 
 import 'auth_gate.dart';
 import 'theme/app_theme.dart';
+import 'update_gate.dart';
 
 class App extends StatelessWidget {
   const App({super.key});
@@ -17,7 +18,9 @@ class App extends StatelessWidget {
       builder: (context, child) => Overlay(
         initialEntries: [
           OverlayEntry(
-            builder: (_) => SelectionArea(child: child ?? const SizedBox()),
+            builder: (_) => UpdateGate(
+              child: SelectionArea(child: child ?? const SizedBox()),
+            ),
           ),
         ],
       ),

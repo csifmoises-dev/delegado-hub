@@ -7,7 +7,7 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "headers": [
       {
-        "source": "**/*.@(html|js|json)",
+        "source": "**/*.@(html|js|json|bin)",
         "headers": [
           { "key": "Cache-Control", "value": "no-cache" }
         ]

@@ -1,6 +1,7 @@
-﻿// lib/features/census/census_tile.dart
+// lib/features/census/census_tile.dart
 import 'package:material_ui/material_ui.dart';
 
+import 'census_jubilados_page.dart' show esJubilado;
 import 'census_person.dart';
 import 'census_quick_actions.dart';
 
@@ -74,7 +75,13 @@ class CensusTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (!person.isActive)
+                  if (esJubilado(person))
+                    Chip(
+                      label: const Text('JUBILADO'),
+                      backgroundColor: Colors.orange.withValues(alpha: 0.25),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  if (!esJubilado(person) && !person.isActive)
                     Chip(
                       label: const Text('BAJA'),
                       backgroundColor: cs.secondary.withValues(alpha: 0.15),
