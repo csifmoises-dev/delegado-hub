@@ -11,6 +11,7 @@ import 'census_providers.dart';
 import 'census_proxy.dart';
 import 'census_source.dart';
 import 'traslados_aplicar.dart';
+import 'traslados_destinos.dart';
 import 'traslados_matcher.dart';
 
 class TrasladosPage extends ConsumerStatefulWidget {
@@ -28,6 +29,8 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
   final _rows = <TrasladoRow>[];
   TrasladoReport? _report;
   TrasladoDiag? _diag;
+  List<TrasladoHit> _dud = [];
+  List<String> _centros = [];
   bool _busy = false;
   String? _error;
 
@@ -213,6 +216,18 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
             agsSinDni: rep.agsSinDni,
           )
         : rep;
+    _dud = hitsDudosos(
+      widget.ope
+          ? [for (final r in _rows) if (r.code.startsWith('8')) r]
+          : _rows,
+      ags,
+      gen,
+    );
+    _centros = {
+      ...trasladosHospitales,
+      for (final p in ags) p.get(CensusKeys.center).trim().toUpperCase(),
+    }.where((c) => c.isNotEmpty && c != 'DESEMPLEADOS' && c != 'JUBILADOS').toList()
+      ..sort();
     _diag = diagnoseTraslados(
       widget.ope
           ? [for (final r in _rows) if (r.code.startsWith('8')) r]
@@ -439,7 +454,10 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
                 ..._fijo(rep),
                 ..._groups(rep),
                 TrasladosAplicar(
+                  key: const ValueKey('aplicar'),
                   report: rep,
+                  dudosos: _dud,
+                  centros: _centros,
                   ope: widget.ope,
                   onDone: (pendientes) async {
                     await _marcar(pendientes);

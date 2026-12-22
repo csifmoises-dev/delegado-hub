@@ -241,3 +241,5 @@ A parte otro punto de verificacion, es la categorias, e incluso el servicio.
 - 22/12/2026: boton REALIZAR SINCRONIZACION en Traslados y OPE (traslados_aplicar.dart, trasladosAplicar_ en Recuperar.gs, paso 'traslados' de syncCenso): simula, confirma, copia y aplica; parciales, desempleados y centros sin tabla quedan pendientes. Sin probar.
 - 22/12/2026: en Traslados y OPE el boton REALIZAR SINCRONIZACION va al final, debajo de todos los apartados.
 - 22/12/2026: marca de listado sincronizado en Traslados y OPE (marcaSync_ y marcasSync_ en el script): check verde, fecha, pendientes y aviso antes de repetir. Sin probar.
+- 22/12/2026: los pendientes de Traslados y OPE muestran tipo de cambio, centro de origen y destino y vinculacion.
+- 22/12/2026: en Traslados y OPE los pendientes (parcial, dudoso, desempleado, dos destinos, centro sin tabla) tienen 'Resolver y aplicar' persona a persona. Sin probar.

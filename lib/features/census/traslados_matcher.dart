@@ -328,3 +328,47 @@ TrasladoDiag diagnoseTraslados(
     dniSinNombre: out,
   );
 }
+
+/// Dudosos (mismos apellidos y DNI, otro nombre) con el cambio que tendrian.
+List<TrasladoHit> hitsDudosos(
+  List<TrasladoRow> rows,
+  List<CensusPerson> ags,
+  List<CensusPerson> gen,
+) {
+  final iA = _index(ags);
+  final iG = _index(gen);
+  final out = <TrasladoHit>[];
+  final vistos = <String>{};
+  for (final r in rows) {
+    final a = _find(iA, r);
+    final g = _find(iG, r);
+    if (a.person != null || g.person != null || a.ambiguous || g.ambiguous) {
+      continue;
+    }
+    final key = '${r.off}:${r.dni4}';
+    for (final c in [...?iA[key], ...?iG[key]]) {
+      if (!_mismosApellidos(c.name, r.name)) continue;
+      if (!vistos.add('${c.name}|${r.name}|${r.code}')) continue;
+      final rep = analyzeTraslados(
+        [
+          TrasladoRow(
+            sheet: r.sheet,
+            dni4: r.dni4,
+            off: r.off,
+            name: c.name,
+            code: r.code,
+            destName: r.destName,
+          ),
+        ],
+        ags,
+        gen,
+      );
+      for (final h in rep.hits) {
+        out.add(
+          TrasladoHit(row: r, person: h.person, kind: h.kind, partial: true),
+        );
+      }
+    }
+  }
+  return out;
+}
