@@ -59,6 +59,22 @@ class CensusNotifier extends Notifier<CensusState> {
     await loadFromGoogle();
   }
 
+  /// Refresca sin vaciar la lista; si falla, se queda con lo que hay.
+  Future<void> refresh() async {
+    if (state.loading || !state.fromGoogle) return;
+    try {
+      final people = censusFromRows(
+        await fetchCensusRows(source.sheetId, background: true),
+      );
+      if (people.isEmpty) return;
+      state = CensusState(
+        people: people,
+        fileName: state.fileName,
+        fromGoogle: true,
+      );
+    } catch (_) {}
+  }
+
   Future<void> pickAndLoad() async {
     final result = await FilePicker.pickFiles(
       type: FileType.custom,

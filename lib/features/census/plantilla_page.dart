@@ -1,5 +1,6 @@
 // lib/features/census/plantilla_page.dart
 
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -151,8 +152,13 @@ bool plantillaMatches(PlantillaItem it, String query) {
 /// Plantilla leída y cruzada una sola vez; la comparten el buscador del hub
 /// y la pantalla Plantilla.
 final plantillaProvider = FutureProvider<PlantillaData>((ref) async {
+  final timer = Timer(const Duration(minutes: 5), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
   Future<List<CensusPerson>> load(CensusSource s) async {
-    await ref.read(censusProviderFor(s).notifier).autoLoad();
+    final n = ref.read(censusProviderFor(s).notifier);
+    await (ref.read(censusProviderFor(s)).people.isEmpty
+        ? n.autoLoad()
+        : n.refresh());
     for (var i = 0; i < 300 && ref.read(censusProviderFor(s)).loading; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
@@ -164,18 +170,13 @@ final plantillaProvider = FutureProvider<PlantillaData>((ref) async {
     return st.people;
   }
 
-  final list = await fetchCarpetaProxy('plantilla');
-  if (list.isEmpty) {
-    throw StateError('No hay archivos en la carpeta de la plantilla.');
-  }
-  final f = list.first;
-  final rows = readPlantilla(
-    await fetchArchivoProxy('plantilla', f['id'] ?? ''),
-  );
+  final base = await fetchPlantillaBaseProxy();
+  final rows = readPlantilla(base.bytes);
   if (rows.isEmpty) throw StateError('El archivo no tiene filas válidas.');
   final ags = censusSources.first, gen = censusSources.last;
-  final ia = _idx(await load(ags));
-  final ig = _idx(await load(gen));
+  final censos = await Future.wait([load(ags), load(gen)]);
+  final ia = _idx(censos[0]);
+  final ig = _idx(censos[1]);
   final guardadas = <String, List<String>>{};
   var aviso = '';
   try {
@@ -202,7 +203,9 @@ final plantillaProvider = FutureProvider<PlantillaData>((ref) async {
 
   final items = <PlantillaItem>[];
   final decididas = <String>{};
+  var hechas = 0;
   for (final r in rows) {
+    if (++hechas % 200 == 0) await Future<void>.delayed(Duration.zero);
     final key = plantillaKey(r);
     final v = guardadas[key];
     if (v != null && v[6] == 'NO') {
@@ -228,7 +231,7 @@ final plantillaProvider = FutureProvider<PlantillaData>((ref) async {
   }
   return PlantillaData(
     items,
-    '${f['name']} · ${f['updated']}',
+    '${base.name} · ${base.updated}',
     decididas,
     aviso,
   );
@@ -444,7 +447,7 @@ class _PlantillaPageState extends ConsumerState<PlantillaPage> {
             style: TextButton.styleFrom(foregroundColor: Colors.white),
             icon: const Icon(Icons.fact_check_outlined),
             label: Text(
-              'Revisar (${ref.watch(plantillaRevisarProvider).asData?.value.length ?? '…'})',
+              'Revisar (${totalRevisar(ref) ?? '...'})',
             ),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const PlantillaRevisarPage()),
@@ -473,6 +476,7 @@ class _PlantillaPageState extends ConsumerState<PlantillaPage> {
                   ),
                 ],
               ),
+              skipError: true,
               data: _content,
             ),
           ),

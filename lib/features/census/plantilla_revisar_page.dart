@@ -11,6 +11,8 @@ import 'census_source.dart';
 import 'plantilla_pdf.dart';
 import 'name_match.dart';
 import 'plantilla_page.dart';
+import 'plantilla_pasar.dart';
+import 'plantilla_centros.dart';
 
 class RevisarCaso {
   const RevisarCaso(this.row, this.person, this.source, this.motivo);
@@ -89,89 +91,140 @@ class PlantillaRevisarPage extends ConsumerStatefulWidget {
 
 class _RevisarState extends ConsumerState<PlantillaRevisarPage> {
   final _marcas = <String, bool>{};
+  bool _guardando = false;
 
-  void _marcar(String k, bool v) => setState(() {
-    if (_marcas[k] == v) {
-      _marcas.remove(k);
-    } else {
-      _marcas[k] = v;
-    }
-  });
+  String _censo(CensusSource s) =>
+      s == censusSources.first ? 'AGS Sur' : 'Provincial';
 
-  Future<void> _confirmar(List<RevisarCaso> casos) async {
-    final marcados = [
+  Future<void> _confirmar(
+    List<RevisarCaso> casos,
+    List<PorPasar> pasar,
+  ) async {
+    final decisiones = [
       for (final c in casos)
-        if (_marcas.containsKey(c.key)) c,
+        if (_marcas.containsKey(c.key))
+          (c.key, c.row, c.person, c.source, _marcas[c.key]!),
+      for (final x in pasar)
+        if (_marcas[x.key] == false)
+          (x.key, x.row, x.person, x.source, false),
     ];
-    final si = marcados.where((c) => _marcas[c.key]!).length;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Guardar decisiones'),
-        content: Text(
-          'Es afiliado: $si\nNo es afiliado: ${marcados.length - si}\n'
-          'Sin marcar: ${casos.length - marcados.length}\n\n'
-          'Se guardan en la hoja AGS Sur, con copia previa.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+    final elegidos = {
+      for (final e in _marcas.entries)
+        if (e.value) e.key,
+    };
+    if (decisiones.isNotEmpty) {
+      final si = decisiones.where((d) => d.$5).length;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Guardar decisiones'),
+          content: Text(
+            'Es afiliado: $si\nNo es afiliado: ${decisiones.length - si}\n\n'
+            'Se guardan en la hoja AGS Sur, con copia previa.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     setState(() => _guardando = true);
     try {
-      final avisos = await guardarRevisionProxy([
-        for (final c in marcados)
-          {
-            'clave': c.key,
-            'plantilla': c.row.name,
-            'nombre': c.person.name,
-            'dni': c.person.dni,
-            'tel': c.person.phone,
-            'censo': c.source.title,
-            'decision': _marcas[c.key]! ? 'SI' : 'NO',
-          },
-      ]);
+      if (decisiones.isNotEmpty) {
+        await guardarRevisionProxy([
+          for (final d in decisiones)
+            {
+              'clave': d.$1,
+              'plantilla': d.$2.name,
+              'nombre': d.$3.name,
+              'dni': d.$3.dni,
+              'tel': d.$3.phone,
+              'censo': d.$4.title,
+              'decision': d.$5 ? 'SI' : 'NO',
+            },
+        ]);
+        if (!mounted) return;
+        _marcas.removeWhere((k, v) => !v);
+        ref.invalidate(plantillaProvider);
+      }
+      final data = await ref.read(plantillaProvider.future);
+      final pendientes = await ref.read(plantillaRevisarProvider.future);
       if (!mounted) return;
-      _marcas.clear();
-      ref.invalidate(plantillaProvider);
-      messenger.showSnackBar(SnackBar(content: Text(avisos.join(' '))));
+      final lista = porPasar(
+        data,
+        ref.read(censusProviderFor(censusSources.first)).people,
+        {for (final c in pendientes) c.key},
+      ).where((x) => elegidos.contains(x.key)).toList();
+      if (lista.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('No hay marcados para pasar al AGS Sur.')),
+        );
+        return;
+      }
+      final escrito = await pasarAlAgs(context, [
+        for (final x in lista) x.envio,
+      ]);
+      if (escrito && mounted) {
+        _marcas.clear();
+        for (final s in censusSources) {
+          ref.read(censusProviderFor(s).notifier).loadFromGoogle();
+        }
+        ref.invalidate(plantillaProvider);
+      }
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('No se pudo guardar: $e')),
+        SnackBar(content: Text('No se pudo completar: $e')),
       );
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
   }
 
-  bool _guardando = false;
-
-  Future<void> _pdf(List<RevisarCaso> l) async {
+  Future<void> _pdf(List<RevisarCaso> casos, List<PorPasar> pasar) async {
     final messenger = ScaffoldMessenger.of(context);
+    List<String> fila(
+      String motivo,
+      PlantillaRow row,
+      CensusPerson p,
+      CensusSource s,
+      bool? marca,
+    ) => [
+      motivo,
+      row.name,
+      row.dni,
+      centroNuestro(row.center),
+      p.name,
+      _censo(s),
+      p.get(CensusKeys.center),
+      marca == null ? '' : (marca ? 'SI' : 'NO'),
+    ];
     try {
       await exportPlantillaPdf(
         'Plantilla revisar',
-        const ['Motivo', 'En la plantilla', 'DNI plantilla', 'En el censo', 'Censo', 'Afiliado'],
+        const [
+          'Motivo',
+          'En la plantilla',
+          'DNI',
+          'Centro plantilla',
+          'En el censo',
+          'Censo',
+          'Centro actual',
+          'Afiliado',
+        ],
         [
-          for (final c in l)
-            [
-              c.motivo,
-              c.row.name,
-              c.row.dni,
-              c.person.name,
-              c.source == censusSources.first ? 'AGS Sur' : 'Provincial',
-              _marcas[c.key] == null ? '' : (_marcas[c.key]! ? 'SI' : 'NO'),
-            ],
+          for (final c in casos)
+            fila(c.motivo, c.row, c.person, c.source, _marcas[c.key]),
+          for (final x in pasar)
+            fila(x.estado, x.row, x.person, x.source, _marcas[x.key]),
         ],
       );
     } catch (e) {
@@ -181,9 +234,16 @@ class _RevisarState extends ConsumerState<PlantillaRevisarPage> {
     }
   }
 
-  Widget _tarjeta(RevisarCaso c) {
+  Widget _tarjeta({
+    required String motivo,
+    required PlantillaRow row,
+    required CensusPerson person,
+    required CensusSource source,
+    required bool? marca,
+    required VoidCallback onSi,
+    required VoidCallback onNo,
+  }) {
     final estilo = Theme.of(context).textTheme;
-    final censo = c.source == censusSources.first ? 'AGS Sur' : 'Provincial';
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
@@ -191,15 +251,21 @@ class _RevisarState extends ConsumerState<PlantillaRevisarPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(c.motivo, style: estilo.labelMedium),
+            Text(motivo, style: estilo.labelMedium),
             const SizedBox(height: 8),
             Text('Plantilla', style: estilo.bodySmall),
-            Text(c.row.name, style: estilo.titleMedium),
-            Text('${c.row.dni}  ·  ${c.row.center}', style: estilo.bodySmall),
+            Text(row.name, style: estilo.titleMedium),
+            Text(
+              '${row.dni}  ·  ${centroNuestro(row.center)}',
+              style: estilo.bodySmall,
+            ),
             const Divider(),
-            Text('Censo $censo', style: estilo.bodySmall),
-            Text(c.person.name, style: estilo.titleMedium),
-            Text(c.person.dni, style: estilo.bodySmall),
+            Text('Censo ${_censo(source)}', style: estilo.bodySmall),
+            Text(person.name, style: estilo.titleMedium),
+            Text(
+              '${person.dni}  ·  ${person.get(CensusKeys.center)}',
+              style: estilo.bodySmall,
+            ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -207,13 +273,13 @@ class _RevisarState extends ConsumerState<PlantillaRevisarPage> {
               children: [
                 ChoiceChip(
                   label: const Text('Es afiliado'),
-                  selected: _marcas[c.key] == true,
-                  onSelected: (_) => _marcar(c.key, true),
+                  selected: marca == true,
+                  onSelected: (_) => onSi(),
                 ),
                 ChoiceChip(
                   label: const Text('No es afiliado'),
-                  selected: _marcas[c.key] == false,
-                  onSelected: (_) => _marcar(c.key, false),
+                  selected: marca == false,
+                  onSelected: (_) => onNo(),
                 ),
                 TextButton.icon(
                   icon: const Icon(Icons.badge_outlined),
@@ -221,7 +287,7 @@ class _RevisarState extends ConsumerState<PlantillaRevisarPage> {
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) =>
-                          CensusFormPage(person: c.person, source: c.source),
+                          CensusFormPage(person: person, source: source),
                     ),
                   ),
                 ),
@@ -233,32 +299,59 @@ class _RevisarState extends ConsumerState<PlantillaRevisarPage> {
     );
   }
 
+  void _marcar(String k, bool v) => setState(() {
+    if (_marcas[k] == v) {
+      _marcas.remove(k);
+    } else {
+      _marcas[k] = v;
+    }
+  });
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(plantillaRevisarProvider);
     final casos = async.asData?.value;
+    final data = ref.watch(plantillaProvider).asData?.value;
+    final ags = ref.watch(censusProviderFor(censusSources.first)).people;
+    final pasar = data == null || casos == null
+        ? <PorPasar>[]
+        : porPasar(data, ags, {for (final c in casos) c.key});
+    final nPasar = pasar.where((x) => _marcas[x.key] == true).length;
+    final dudas = casos ?? const <RevisarCaso>[];
+    final total = dudas.length + pasar.length;
+    final claves = [
+      for (final c in dudas) c.key,
+      for (final x in pasar) x.key,
+    ];
+    final marcados = claves.where(_marcas.containsKey).length;
+    final todos = total > 0 && marcados == total;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Plantilla: revisar'),
+        title: Text('Plantilla: revisar ($total)'),
         actions: [
           TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              disabledForegroundColor: Colors.white54,
+            ),
             icon: const Icon(Icons.done_all),
-            label: const Text('Marcar todos'),
-            onPressed: casos == null || casos.isEmpty
+            label: Text(todos ? 'Desmarcar todos' : 'Marcar todos'),
+            onPressed: total == 0
                 ? null
                 : () => setState(() {
-                    for (final c in casos) {
-                      _marcas.putIfAbsent(c.key, () => true);
+                    if (todos) {
+                      _marcas.clear();
+                    } else {
+                      for (final k in claves) {
+                        _marcas.putIfAbsent(k, () => true);
+                      }
                     }
                   }),
           ),
           IconButton(
             tooltip: 'Listado PDF',
             icon: const Icon(Icons.picture_as_pdf),
-            onPressed: casos == null || casos.isEmpty
-                ? null
-                : () => _pdf(casos),
+            onPressed: total == 0 ? null : () => _pdf(dudas, pasar),
           ),
         ],
       ),
@@ -270,29 +363,66 @@ class _RevisarState extends ConsumerState<PlantillaRevisarPage> {
             child: async.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Text('$e'),
-              data: (l) => l.isEmpty
+              data: (_) => total == 0
                   ? const Center(child: Text('Nada que revisar'))
                   : ListView.builder(
-                      itemCount: l.length,
-                      itemBuilder: (_, i) => _tarjeta(l[i]),
+                      itemCount: total,
+                      itemBuilder: (_, i) {
+                        if (i < dudas.length) {
+                          final c = dudas[i];
+                          return _tarjeta(
+                            motivo: c.motivo,
+                            row: c.row,
+                            person: c.person,
+                            source: c.source,
+                            marca: _marcas[c.key],
+                            onSi: () => _marcar(c.key, true),
+                            onNo: () => _marcar(c.key, false),
+                          );
+                        }
+                        final x = pasar[i - dudas.length];
+                        return _tarjeta(
+                          motivo: '${x.estado}: pasa al AGS Sur',
+                          row: x.row,
+                          person: x.person,
+                          source: x.source,
+                          marca: _marcas[x.key],
+                          onSi: () => _marcar(x.key, true),
+                          onNo: () => _marcar(x.key, false),
+                        );
+                      },
                     ),
             ),
           ),
         ),
       ),
-      bottomNavigationBar: casos == null || casos.isEmpty
+      bottomNavigationBar: casos == null || total == 0
           ? null
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: FilledButton(
-                  onPressed: (_marcas.isEmpty || _guardando)
+                  onPressed: (marcados == 0 || _guardando)
                       ? null
-                      : () => _confirmar(casos),
-                  child: Text('Confirmar (${_marcas.length})'),
+                      : () => _confirmar(casos, pasar),
+                  child: Text(
+                    _guardando
+                        ? 'Trabajando…'
+                        : 'Confirmar ($marcados marcados · $nPasar al AGS Sur)',
+                  ),
                 ),
               ),
             ),
     );
   }
+}
+
+/// Número del botón Revisar: dudas más los que pasan al AGS Sur.
+int? totalRevisar(WidgetRef ref) {
+  final casos = ref.watch(plantillaRevisarProvider).asData?.value;
+  final data = ref.watch(plantillaProvider).asData?.value;
+  final ags = ref.watch(censusProviderFor(censusSources.first)).people;
+  if (casos == null || data == null) return null;
+  return casos.length +
+      porPasar(data, ags, {for (final c in casos) c.key}).length;
 }

@@ -1,0 +1,127 @@
+// lib/features/census/plantilla_pasar.dart
+import 'package:material_ui/material_ui.dart';
+
+import 'census_person.dart';
+import 'census_proxy.dart';
+import 'census_search.dart';
+import 'census_source.dart';
+import 'plantilla_centros.dart';
+import 'plantilla_page.dart';
+import 'plantilla_pdf.dart';
+import 'traslados_matcher.dart';
+
+String _dni(String d) => d.toUpperCase().replaceAll(RegExp(r'[\s\-.]'), '');
+
+/// Afiliados de la plantilla que no están activos en AGS Sur.
+List<Map<String, String>> porPasar(
+  PlantillaData data,
+  List<CensusPerson> ags,
+  Set<String> pendientes,
+) {
+  final out = <Map<String, String>>[];
+  final seen = <String>{};
+  for (final it in data.items) {
+    final r = it.row;
+    final key = plantillaKey(r);
+    if (pendientes.contains(key)) continue;
+    var p = it.person;
+    if (p != null && it.source == censusSources.first) {
+      if (p.get(CensusKeys.center).trim().toUpperCase() != 'DESEMPLEADOS') {
+        continue;
+      }
+    } else {
+      if (p == null && data.decididas.contains(key)) continue;
+      for (final a in ags) {
+        if (a.isActive) continue;
+        final d = _dni(a.dni);
+        if (d.length == 9 &&
+            d.substring(r.off, r.off + 4) == r.d4 &&
+            nameMatch(a.name, r.name, bRecortado: true) > 0) {
+          p = a;
+          break;
+        }
+      }
+    }
+    if (p == null) continue;
+    if (p.get(CensusKeys.center).toUpperCase().contains('JUBILAD')) continue;
+    if (!seen.add(_dni(p.dni).isNotEmpty ? _dni(p.dni) : foldText(p.name))) {
+      continue;
+    }
+    out.add({
+      'name': p.name,
+      'dni': p.dni,
+      'tel': p.phone,
+      'centro': centroNuestro(r.center),
+    });
+  }
+  return out;
+}
+
+String _texto(List<String> avisos, List<String> revisar, int total) => [
+  'Candidatos: $total',
+  'Se reactivan: ${avisos.where((a) => a.startsWith('REACTIVAR ')).length}',
+  'Pasan desde el Provincial: ${avisos.where((a) => a.startsWith('PASA AL AGS SUR ')).length}',
+  'A revisar: ${revisar.length}',
+  '',
+  ...avisos,
+  ...revisar,
+].join('\n');
+
+/// Simula, pide confirmación y aplica. Devuelve true si se ha escrito.
+Future<bool> pasarAlAgs(
+  BuildContext context,
+  List<Map<String, String>> lista,
+) async {
+  final sim = await activarAgsProxy(lista, simular: true);
+  if (!context.mounted) return false;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Pasar al AGS Sur: simulación'),
+      content: SingleChildScrollView(
+        child: Text(_texto(sim.avisos, sim.revisar, lista.length)),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Aplicar'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  final res = await activarAgsProxy(lista, simular: false);
+  final simulado = res.avisos.any((a) => a.startsWith('SIMULACRO'));
+  if (!context.mounted) return !simulado;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(simulado ? 'Simulacro: no se ha escrito' : 'Aplicado'),
+      content: SingleChildScrollView(
+        child: Text(_texto(res.avisos, res.revisar, lista.length)),
+      ),
+      actions: [
+        if (res.revisar.isNotEmpty)
+          TextButton(
+            onPressed: () => exportPlantillaPdf(
+              'Plantilla a revisar',
+              const ['Persona y motivo'],
+              [
+                for (final x in res.revisar) [x],
+              ],
+            ),
+            child: const Text('PDF a revisar'),
+          ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cerrar'),
+        ),
+      ],
+    ),
+  );
+  return !simulado;
+}

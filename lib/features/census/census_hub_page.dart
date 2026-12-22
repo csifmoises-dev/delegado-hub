@@ -280,6 +280,12 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const PlantillaSyncPage()),
                 );
+              } else if (v == 'opes') {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const TrasladosPage(ope: true),
+                  ),
+                );
               } else if (v == 'traslados') {
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const TrasladosPage()),
@@ -292,8 +298,7 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
               PopupMenuItem(value: 'traslados', child: Text('Traslados')),
               PopupMenuItem(
                 value: 'opes',
-                enabled: false,
-                child: Text('OPEs (próximamente)'),
+                child: Text('OPEs'),
               ),
               PopupMenuItem(
                 value: 'acoplamientos',

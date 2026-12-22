@@ -1,0 +1,211 @@
+// lib/features/census/name_match.dart
+//
+// Comparacion de nombres de personas. Solo se usa junto a una coincidencia
+// de DNI (4 digitos): el nombre decide entre los candidatos, nunca empareja
+// solo. Todo se calcula en local, sin guardar ni registrar nombres.
+import 'dart:math';
+
+enum NameLevel { no, dudoso, probable, igual }
+
+/// Particulas que se ignoran (palabra entera). SAN, SANTA y SANTOS no.
+const _stop = {
+  'DE', 'DEL', 'LA', 'LAS', 'LOS', 'EL', 'Y', 'E', 'I',
+  'DA', 'DAS', 'DO', 'DOS', 'VAN', 'VON',
+};
+
+/// Abreviaturas, diminutivos y transliteraciones (tabla cerrada).
+const _canon = {
+  'FCO': 'FRANCISCO',
+  'FRAN': 'FRANCISCO',
+  'PACO': 'FRANCISCO',
+  'CURRO': 'FRANCISCO',
+  'PEPE': 'JOSE',
+  'LOLA': 'DOLORES',
+  'NACHO': 'IGNACIO',
+  'CHARO': 'ROSARIO',
+  'CONCHI': 'CONCEPCION',
+  'MANOLO': 'MANUEL',
+  'MOHAMMED': 'MOHAMED',
+  'MOHAMAD': 'MOHAMED',
+  'MOHAMMAD': 'MOHAMED',
+  'MUHAMMAD': 'MOHAMED',
+  'MUHAMED': 'MOHAMED',
+};
+
+/// Nombres parecidos que NO son erratas el uno del otro.
+const _noConfundir = {
+  'MARIA|MARTA',
+  'MARIA|MARINA',
+  'MARIA|MARISA',
+};
+
+String _fold(String s) {
+  const from =
+      '\u00C1\u00C0\u00C4\u00C2\u00C3\u00C9\u00C8\u00CB\u00CA\u00CD\u00CC\u00CF\u00CE'
+      '\u00D3\u00D2\u00D6\u00D4\u00D5\u00DA\u00D9\u00DC\u00DB\u00D1\u00C7';
+  const to = 'AAAAAEEEEIIIIOOOOOUUUUNC';
+  final u = s.replaceAll(RegExp('[\u0300-\u036f]'), '').toUpperCase();
+  final b = StringBuffer();
+  for (final r in u.runes) {
+    final c = String.fromCharCode(r);
+    final i = from.indexOf(c);
+    b.write(i >= 0 ? to[i] : c);
+  }
+  return b.toString();
+}
+
+/// Palabras normalizadas (sin tildes, mayusculas, sin particulas, con
+/// equivalencias aplicadas y sin repetir). El orden no importa al comparar.
+List<String> nameWords(String s) {
+  final raw = _fold(s)
+      .split(RegExp(r'[^A-Z]+'))
+      .where((t) => t.isNotEmpty && !_stop.contains(t))
+      .toList();
+  final out = <String>[];
+  for (final t in raw) {
+    var w = t;
+    if ((t == 'M' || t == 'MA') && raw.length >= 2) w = 'MARIA';
+    w = _canon[w] ?? w;
+    if (!out.contains(w)) out.add(w);
+  }
+  return out;
+}
+
+Set<String> nameTokens(String s) => nameWords(s).toSet();
+
+int _lev(String a, String b) {
+  var prev = List<int>.generate(b.length + 1, (j) => j);
+  for (var i = 1; i <= a.length; i++) {
+    final cur = List<int>.filled(b.length + 1, 0);
+    cur[0] = i;
+    for (var j = 1; j <= b.length; j++) {
+      final c = a[i - 1] == b[j - 1] ? 0 : 1;
+      cur[j] = min(min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + c);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+double _jaro(String s, String t) {
+  if (s == t) return 1;
+  final sl = s.length, tl = t.length;
+  if (sl == 0 || tl == 0) return 0;
+  final range = max(0, max(sl, tl) ~/ 2 - 1);
+  final sm = List<bool>.filled(sl, false);
+  final tm = List<bool>.filled(tl, false);
+  var m = 0;
+  for (var i = 0; i < sl; i++) {
+    final lo = max(0, i - range);
+    final hi = min(tl - 1, i + range);
+    for (var j = lo; j <= hi; j++) {
+      if (!tm[j] && s[i] == t[j]) {
+        sm[i] = true;
+        tm[j] = true;
+        m++;
+        break;
+      }
+    }
+  }
+  if (m == 0) return 0;
+  var k = 0, trans = 0;
+  for (var i = 0; i < sl; i++) {
+    if (sm[i]) {
+      while (!tm[k]) {
+        k++;
+      }
+      if (s[i] != t[k]) trans++;
+      k++;
+    }
+  }
+  final mm = m.toDouble();
+  return (mm / sl + mm / tl + (mm - trans / 2) / mm) / 3;
+}
+
+double _jw(String a, String b) {
+  final j = _jaro(a, b);
+  var p = 0;
+  while (p < 4 && p < a.length && p < b.length && a[p] == b[p]) {
+    p++;
+  }
+  return j + p * 0.1 * (1 - j);
+}
+
+/// Solo cambia la A/O final (MANUEL/MANUELA, ANGELO/ANGELA): otra persona.
+bool _soloVocalFinal(String a, String b) {
+  final s = a.length <= b.length ? a : b;
+  final l = a.length <= b.length ? b : a;
+  bool ao(String c) => c == 'A' || c == 'O';
+  if (l.length == s.length + 1) {
+    return l.startsWith(s) && ao(l[l.length - 1]);
+  }
+  if (l.length == s.length) {
+    return l.substring(0, l.length - 1) == s.substring(0, s.length - 1) &&
+        ao(l[l.length - 1]) &&
+        ao(s[s.length - 1]);
+  }
+  return false;
+}
+
+/// 1,0 exacta; 0,85 errata (solo palabras de 5 letras o mas); 0,5 inicial.
+double _sim(String a, String b) {
+  if (a == b) return 1.0;
+  if (a.length == 1 && b.length > 1) return b.startsWith(a) ? 0.5 : 0.0;
+  if (b.length == 1 && a.length > 1) return a.startsWith(b) ? 0.5 : 0.0;
+  final m = min(a.length, b.length);
+  if (m < 5) return 0.0;
+  final key = a.compareTo(b) < 0 ? '$a|$b' : '$b|$a';
+  if (_noConfundir.contains(key)) return 0.0;
+  if (_soloVocalFinal(a, b)) return 0.0;
+  final lim = m <= 8 ? 1 : 2;
+  if ((a.length - b.length).abs() > lim) return 0.0;
+  if (_lev(a, b) > lim) return 0.0;
+  return _jw(a, b) >= 0.92 ? 0.85 : 0.0;
+}
+
+/// Nivel de parecido entre dos nombres.
+/// igual: mismo conjunto de palabras. probable: todas las palabras de la
+/// persona con menos palabras estan en la otra (minimo 2), o hay erratas /
+/// iniciales con cobertura >= 0,8 y al menos 2 palabras fuertes.
+/// dudoso: una sola palabra fuerte o solo iniciales. no: el resto.
+NameLevel nameLevel(String a, String b) {
+  final x = nameWords(a);
+  final y = nameWords(b);
+  if (x.isEmpty || y.isEmpty) return NameLevel.no;
+  if (x.length == y.length && x.toSet().containsAll(y)) return NameLevel.igual;
+  final short = x.length <= y.length ? x : y;
+  final long = x.length <= y.length ? y : x;
+  final pairs = <({int i, int j, double s})>[];
+  for (var i = 0; i < short.length; i++) {
+    for (var j = 0; j < long.length; j++) {
+      final s = _sim(short[i], long[j]);
+      if (s > 0) pairs.add((i: i, j: j, s: s));
+    }
+  }
+  pairs.sort((p, q) => q.s.compareTo(p.s));
+  final usedI = <int>{};
+  final usedJ = <int>{};
+  var sum = 0.0;
+  var strong = 0, exact = 0, init = 0;
+  for (final p in pairs) {
+    if (usedI.contains(p.i) || usedJ.contains(p.j)) continue;
+    usedI.add(p.i);
+    usedJ.add(p.j);
+    sum += p.s;
+    if (p.s >= 0.85) strong++;
+    if (p.s == 1.0) exact++;
+    if (p.s == 0.5) init++;
+  }
+  final n = short.length;
+  if (exact == n && n >= 2) return NameLevel.probable;
+  if (strong >= 2 && sum / n >= 0.8) return NameLevel.probable;
+  if (strong >= 1 || init >= 2) return NameLevel.dudoso;
+  return NameLevel.no;
+}
+
+/// Contrato historico: 0 = no coincide (o dudoso), 1 = probable, 2 = igual.
+int nameMatch(String a, String b) => switch (nameLevel(a, b)) {
+  NameLevel.igual => 2,
+  NameLevel.probable => 1,
+  _ => 0,
+};

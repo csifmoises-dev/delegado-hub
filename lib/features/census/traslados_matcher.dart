@@ -266,6 +266,25 @@ class TrasladoDiag {
   final List<String> dniSinNombre;
 }
 
+/// Los dos apellidos iguales y en el mismo orden (APELLIDOS, NOMBRE).
+bool _mismosApellidos(String a, String b) {
+  const particulas = {
+    'de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'i', 'da', 'das',
+    'do', 'dos', 'van', 'von',
+  };
+  List<String> ap(String s) {
+    final i = s.indexOf(',');
+    if (i < 0) return const [];
+    return foldText(s.substring(0, i))
+        .split(RegExp(r'[\s\-]+'))
+        .where((w) => w.isNotEmpty && !particulas.contains(w))
+        .toList();
+  }
+
+  final x = ap(a), y = ap(b);
+  return x.length >= 2 && x.join(' ') == y.join(' ');
+}
+
 int _usables(List<CensusPerson> list) {
   final s = <CensusPerson>{};
   for (final v in _index(list).values) {
@@ -294,9 +313,7 @@ TrasladoDiag diagnoseTraslados(
       ...(iG[key] ?? const <CensusPerson>[]),
     ];
     for (final c in cands) {
-      if (nameTokens(c.name).intersection(nameTokens(r.name)).isEmpty) {
-        continue;
-      }
+      if (!_mismosApellidos(c.name, r.name)) continue;
       final s = '${r.name} (${r.sheet}) ↔ censo: ${c.name}';
       if (!out.contains(s)) {
         out.add(s);

@@ -343,3 +343,43 @@ Future<({List<String> avisos, List<String> revisar})> activarAgsProxy(
   final rev = (json['revisar'] as List?) ?? [];
   return (avisos: _avisos(json), revisar: [for (final r in rev) '$r']);
 }
+
+/// Hoja base de la plantilla: la referencia con la que se compara.
+Future<({String name, String updated, Uint8List bytes})>
+fetchPlantillaBaseProxy() async {
+  final json = await _call({'action': 'plantillaBase'});
+  return (
+    name: '${json['name']}',
+    updated: '${json['updated']}',
+    bytes: base64Decode('${json['data']}'),
+  );
+}
+
+/// Sobrescribe la hoja base con un archivo de la carpeta de la plantilla.
+Future<void> actualizarPlantillaProxy(String fileId) async {
+  await _call({
+    'action': 'actualizarPlantilla',
+    'fileId': fileId,
+    'simular': false,
+  });
+}
+
+/// Marca un listado de Drive como sincronizado.
+Future<void> marcaSyncProxy(String id, String updated, int pendientes) async {
+  await _call({
+    'action': 'marcaSync',
+    'fileId': id,
+    'updated': updated,
+    'pendientes': pendientes,
+  });
+}
+
+/// Listados ya sincronizados (id de archivo -> fecha y pendientes).
+Future<Map<String, Map<String, dynamic>>> fetchMarcasProxy() async {
+  final json = await _call({'action': 'marcasSync'});
+  final m = (json['marcas'] as Map?) ?? {};
+  return {
+    for (final e in m.entries)
+      '${e.key}': Map<String, dynamic>.from(e.value as Map),
+  };
+}

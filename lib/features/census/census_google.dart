@@ -29,7 +29,9 @@ Future<T> _withClient<T>(
     rethrow;
   } catch (e) {
     final authFailed =
-        e is AccessDeniedException || '$e'.contains('invalid_grant');
+        e is AccessDeniedException ||
+        '$e'.contains('invalid_grant') ||
+        '$e'.contains('unauthorized_client');
     if (!authFailed || !resetOnError || !await hasGoogleSession()) rethrow;
     await signOutGoogle();
     return once();
@@ -40,15 +42,21 @@ Future<List<List<Object?>>> fetchCensusRows(
   String sheetId, {
   bool background = false,
 }) async {
+  Object? scriptError;
   try {
     return await fetchRowsProxy(sheetId);
-  } catch (_) {
+  } catch (e) {
     if (kIsWeb) rethrow;
+    scriptError = e;
   }
-  return _withClient((c) async {
-    final r = await SheetsApi(c).spreadsheets.values.get(sheetId, 'A:Z');
-    return r.values ?? [];
-  }, resetOnError: !background);
+  try {
+    return await _withClient((c) async {
+      final r = await SheetsApi(c).spreadsheets.values.get(sheetId, 'A:Z');
+      return r.values ?? [];
+    }, resetOnError: !background);
+  } catch (e) {
+    throw StateError('Script: $scriptError\nGoogle directo: $e');
+  }
 }
 
 Future<void> _writeDirect(String sheetId, Map<String, String> cells) {

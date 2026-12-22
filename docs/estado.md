@@ -202,3 +202,42 @@ A parte otro punto de verificacion, es la categorias, e incluso el servicio.
 - 22/12/2026: Sincronizar > Plantilla (plantilla_sync_page.dart, activarAgsProxy): marcar/desmarcar, simulacion, confirmacion y PDF de lo que revisar. Script con ACTIVAR_SIMULAR = true. Pendiente de probar.
 
 - 22/12/2026: tabla de equivalencias de centros (plantilla_centros.dart) aplicada en Sincronizar > Plantilla; quitado el boton Copiar centros. Siguiente: probar cifras en simulacion, ACTIVAR_SIMULAR = false con una persona, y recuperar de No activos del Provincial.
+
+- 22/12/2026: Revisar > Confirmar guarda y pasa al AGS Sur (plantilla_pasar.dart), con Desmarcar todos. Quitado Sincronizar > Plantilla hasta hacerlo con seleccion de archivo. Script en ACTIVAR_SIMULAR = true. Pendiente probar.
+
+- 22/12/2026: Revisar muestra el listado de quienes pasan al AGS Sur (situacion y centro actual -> plantilla) con PDF. Pendiente comprobar los 64.
+
+## REGLA MUY IMPORTANTE (22/12/2026, Plantilla)
+- Quien esta en la Plantilla y solo en el Provincial, y cumple las MISMAS condiciones de cruce que los de Plantilla con AGS Sur (4 digitos del DNI y nombre igual o probable; dudoso solo si se confirma en Revisar), TIENE QUE PASAR AL AGS SUR.
+- Antes de pasarlo se comprueba que no este ya en AGS Sur (DNI o telefono). Desafiliados y jubilados se ignoran.
+- Pendiente: comprobar con la simulacion que los 64 cumplen la regla.
+
+- 22/12/2026: Revisar junta dudas y los que pasan al AGS Sur en tarjetas iguales (Ver ficha, Es/No afiliado), numero y PDF conjuntos. Script aun en simulacion. Siguiente: probar, cambios de centro y escritura real.
+
+- 22/12/2026: Revisar: nada marcado por defecto, Marcar/Desmarcar todos sobre todas las tarjetas y solo pasan al AGS Sur los marcados como afiliado. Pendiente probar.
+
+- 22/12/2026: regla: quien esta en la Plantilla entra en AGS Sur aunque el centro no se reconozca (activarAgs_ usa el nombre de la plantilla). Servicios centrales = SERV. CENTRALES. Simulacion previa: 64 candidatos, 62 del Provincial, 1 reactivado, 1 a revisar.
+
+- 22/12/2026: Sincronizar > Plantilla repuesto: lista la carpeta de Drive, compara con el archivo anterior (entran, ya no estan, cambian), PDF y Actualizar plantilla. Probado el paso real al AGS Sur con 1 persona (ALCAIDE). Pendiente probar esta pantalla.
+
+## Actualizacion 22/12/2026 (plantilla: hoja base y fluidez)
+- Hoja base de la plantilla: 1VJxunjoyA07ZwhwEKFDM-71PFcaq_BGdQx6lyhloZ6E. Sincronizar > Plantilla compara el archivo de Drive contra ella y "Actualizar plantilla" la sobrescribe (sin copia; lo de Revisar no se pierde).
+- Apps Script: plantillaBase_ y actualizarPlantillaBase_ en Codigo.gs, acciones plantillaBase y actualizarPlantilla en doPost. Simulacion correcta (6057 filas).
+- App: lee la plantilla de la hoja base; censos en paralelo, refresco cada 5 min, cruce por tandas; ante unauthorized_client borra la sesion y la vuelve a pedir, y muestra los dos errores.
+- Probado en Windows: parece ir bien, en seguimiento. Sincronizar > Plantilla muestra 0/0/0 con la copia de la base (correcto).
+- Pendiente: probar "Actualizar plantilla" con un archivo que tenga cambios y que Revisar no vuelva a pedir lo ya guardado.
+- 22/12/2026: prueba de Actualizar plantilla con 5 filas inventadas (nombres PRUEBA ...). Quitarlas del archivo y volver a actualizar al terminar.
+- 22/12/2026: prueba de Actualizar plantilla con 5 filas inventadas (nombres PRUEBA ...). Quitarlas del archivo y volver a actualizar al terminar.
+- 22/12/2026: Sincronizar > Plantilla probado y correcto. El usuario pide paso al AGS Sur real y automatico, sin simulacro. Siguiente: revisar activarAgs_ y plantilla_pasar.dart.
+- 22/12/2026: regla nueva: Actualizar plantilla pasa solo al AGS Sur a los que casan con seguridad (sin marcar ni simulacion); dudosos en Revisar. App cambiada (copias .bak_auto). Siguiente: ACTIVAR_SIMULAR = false en Recuperar.gs, publicar version y ejecutar.
+- 22/12/2026: ACTIVAR_SIMULAR = false y version del script publicada: el paso al AGS Sur ya escribe de verdad. Siguiente: ejecutar Actualizar plantilla y revisar el resultado.
+- 22/12/2026: nueva tarea: (1) confirmar que Traslados usa el mismo cruce de nombres que Plantilla; (2) implantar OPE con el mismo sistema que Traslados (carpeta opes 1IIg_F8JQVyEcdPzofIOP7HmuLpt3nqTB). Plantilla funciona distinto.
+- 22/12/2026: comprobado que Traslados usa el mismo cruce (name_match) que Plantilla. Falta poder confirmar los dudosos (propuesta: apartado Revisar para Traslados y OPE). Siguiente: ver un archivo de ejemplo de OPE y disenar.
+- 22/12/2026: OPE: ope_reader.dart y TrasladosPage(ope: true), carpeta opes, mismo cruce y grupos que Traslados, sin escribir. Columnas DNI/NIE, Candidato, Centro (destino adjudicado). Siguiente: boton OPE en Sincronizar.
+- 22/12/2026: correccion: el primer bloque OPE no cambio traslados_page.dart (nombre de funcion 'R' en conflicto con PowerShell). Aplicado ahora. Siguiente: boton OPE en Sincronizar.
+- 22/12/2026: OPEs activado en el menu Sincronizar (solo consulta). Siguiente: probar con un archivo de la carpeta opes y revisar centros sin reconocer.
+- 22/12/2026: regla: en OPE y Traslados solo se muestran como dudosos los de mismo DNI (4 cifras) y los dos apellidos iguales. En OPE se ocultan destinos de otra provincia.
+
+- 22/12/2026: boton REALIZAR SINCRONIZACION en Traslados y OPE (traslados_aplicar.dart, trasladosAplicar_ en Recuperar.gs, paso 'traslados' de syncCenso): simula, confirma, copia y aplica; parciales, desempleados y centros sin tabla quedan pendientes. Sin probar.
+- 22/12/2026: en Traslados y OPE el boton REALIZAR SINCRONIZACION va al final, debajo de todos los apartados.
+- 22/12/2026: marca de listado sincronizado en Traslados y OPE (marcaSync_ y marcasSync_ en el script): check verde, fecha, pendientes y aviso antes de repetir. Sin probar.

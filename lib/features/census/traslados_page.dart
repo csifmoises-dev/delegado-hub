@@ -1,16 +1,23 @@
 // lib/features/census/traslados_page.dart
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'census_person.dart';
+import 'ope_reader.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
 import 'census_source.dart';
+import 'traslados_aplicar.dart';
 import 'traslados_matcher.dart';
 
 class TrasladosPage extends ConsumerStatefulWidget {
-  const TrasladosPage({super.key});
+  const TrasladosPage({super.key, this.ope = false});
+
+  /// true = listados de OPE; false = traslados.
+  final bool ope;
 
   @override
   ConsumerState<TrasladosPage> createState() => _TrasladosPageState();
@@ -25,14 +32,73 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
   String? _error;
 
   List<Map<String, String>>? _drive;
+  Map<String, Map<String, dynamic>> _marcas = {};
+  final _cargados = <String, Map<String, String>>{};
+
+  Map<String, dynamic>? _marca(Map<String, String> f) {
+    final m = _marcas[f['id']];
+    return m != null && m['updated'] == f['updated'] ? m : null;
+  }
+
+  String _textoMarca(Map<String, dynamic> m) {
+    final n = m['pendientes'] ?? 0;
+    return 'Sincronizado el ${m['fecha']}${n == 0 ? '' : ' · $n pendientes'}';
+  }
+
+  Future<void> _marcar(int pendientes) async {
+    try {
+      for (final f in _cargados.values) {
+        await marcaSyncProxy(f['id'] ?? '', f['updated'] ?? '', pendientes);
+      }
+      final m = await fetchMarcasProxy();
+      if (mounted) setState(() => _marcas = m);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = 'No se pudo guardar la marca: $e');
+      }
+    }
+  }
+
+  Future<bool> _repetir(List<Map<String, String>> list) async {
+    final ya = [
+      for (final f in list)
+        if (_marca(f) != null) '${f['name']}: ${_textoMarca(_marca(f)!)}',
+    ];
+    if (ya.isEmpty) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Ya sincronizado'),
+        content: Text('${ya.join('\n')}\n\n¿Cargarlo otra vez?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Cargar'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
   String? _driveError;
   bool _driveBusy = false;
 
   @override
   void initState() {
     super.initState();
+    trasladosSkipped = 0;
+    opeSinReconocer.clear();
     Future.microtask(_loadList);
   }
+
+  String get _carpeta => widget.ope ? 'opes' : 'traslados';
+
+  List<TrasladoRow> _leer(Uint8List b) =>
+      widget.ope ? readOpe(b) : readTraslados(b);
 
   Future<void> _loadList() async {
     setState(() {
@@ -40,8 +106,10 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
       _driveError = null;
     });
     try {
-      final l = await fetchCarpetaProxy('traslados');
+      final l = await fetchCarpetaProxy(_carpeta);
       if (mounted) setState(() => _drive = l);
+      final m = await fetchMarcasProxy();
+      if (mounted) setState(() => _marcas = m);
     } catch (e) {
       if (mounted) {
         setState(() => _driveError = 'No se pudo leer la carpeta de Drive: $e');
@@ -52,6 +120,7 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
   }
 
   Future<void> _fromDrive(List<Map<String, String>> list) async {
+    if (!await _repetir(list) || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -64,14 +133,15 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
           avisos.add('$name: ya estaba cargado.');
           continue;
         }
-        final rows = readTraslados(
-          await fetchArchivoProxy('traslados', f['id'] ?? ''),
+        final rows = _leer(
+          await fetchArchivoProxy(_carpeta, f['id'] ?? ''),
         );
         if (rows.isEmpty) {
           avisos.add('$name: sin filas válidas.');
           continue;
         }
         _files[name] = rows.length;
+        _cargados[name] = f;
         _rows.addAll(rows);
       }
       if (avisos.isNotEmpty) _error = avisos.join('\n');
@@ -100,7 +170,7 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
           avisos.add('${file.name}: ya estaba cargado.');
           continue;
         }
-        final rows = readTraslados(await file.readAsBytes());
+        final rows = _leer(await file.readAsBytes());
         if (rows.isEmpty) {
           avisos.add('${file.name}: sin filas válidas.');
           continue;
@@ -128,14 +198,36 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
       _error = 'No se pudieron cargar los censos.';
       return;
     }
-    _report = analyzeTraslados(_rows, ags, gen);
-    _diag = diagnoseTraslados(_rows, ags, gen);
+    final rep = analyzeTraslados(_rows, ags, gen);
+    // En OPE no interesan los destinos de otra provincia.
+    _report = widget.ope
+        ? TrasladoReport(
+            hits: [
+              for (final h in rep.hits)
+                if (h.kind != TrasladoKind.agsAProvincia &&
+                    h.kind != TrasladoKind.provAProvincia)
+                  h,
+            ],
+            notFound: rep.notFound,
+            ambiguous: rep.ambiguous,
+            agsSinDni: rep.agsSinDni,
+          )
+        : rep;
+    _diag = diagnoseTraslados(
+      widget.ope
+          ? [for (final r in _rows) if (r.code.startsWith('8')) r]
+          : _rows,
+      ags,
+      gen,
+    );
   }
 
   void _clear() => setState(() {
     _files.clear();
+    _cargados.clear();
     _rows.clear();
     trasladosSkipped = 0;
+    opeSinReconocer.clear();
     _report = null;
     _diag = null;
     _error = null;
@@ -241,9 +333,15 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
           for (final f in files)
             ListTile(
               dense: true,
-              leading: const Icon(Icons.table_chart),
+              leading: _marca(f) == null
+                  ? const Icon(Icons.table_chart)
+                  : const Icon(Icons.check_circle, color: Colors.green),
               title: Text(f['name'] ?? ''),
-              subtitle: Text('${f['tipo'] ?? ''} · ${f['updated'] ?? ''}'),
+              subtitle: Text(
+                _marca(f) == null
+                    ? '${f['tipo'] ?? ''} · ${f['updated'] ?? ''}'
+                    : _textoMarca(_marca(f)!),
+              ),
               onTap: _busy ? null : () => _fromDrive([f]),
             ),
       ],
@@ -255,17 +353,21 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
     final cs = Theme.of(context).colorScheme;
     final rep = _report;
     return Scaffold(
-      appBar: AppBar(title: const Text('Sincronizar traslados')),
+      appBar: AppBar(
+        title: Text(widget.ope ? 'Sincronizar OPE' : 'Sincronizar traslados'),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Text(
-                'Adjunta los listados de traslados (.xlsx, uno por grupo '
+              Text(
+                widget.ope
+                    ? 'Listados de OPE (.xlsx). Se cruzan por nombre y 4 dígitos del DNI. No se escribe nada sin confirmar.'
+                    : 'Adjunta los listados de traslados (.xlsx, uno por grupo '
                 'profesional). Se cruzan por nombre y 4 dígitos del DNI con '
-                'AGS Sur y Provincial. Simulación: no se modifica nada.',
+                'AGS Sur y Provincial. No se escribe nada sin confirmar.',
               ),
               const SizedBox(height: 12),
               _folder(cs),
@@ -297,6 +399,17 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
                 ),
               for (final e in _files.entries)
                 Text('• ${e.key}: ${e.value} filas'),
+              if (opeSinReconocer.isNotEmpty)
+                ExpansionTile(
+                  title: Text(
+                    'Centros sin reconocer · ${opeSinReconocer.length}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  children: [
+                    for (final c in opeSinReconocer.entries)
+                      ListTile(dense: true, title: Text('${c.key} · ${c.value}')),
+                  ],
+                ),
               if (rep != null) ...[
                 const Divider(height: 24),
                 Text(
@@ -314,17 +427,29 @@ class _TrasladosPageState extends ConsumerState<TrasladosPage> {
                   if (_diag!.dniSinNombre.isNotEmpty)
                     ExpansionTile(
                       title: Text(
-                        'DNI coincide pero el nombre no · ${_diag!.dniSinNombre.length}',
+                        'Dudosos: mismos apellidos y DNI · ${_diag!.dniSinNombre.length}',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       children: [
-                        for (final s in _diag!.dniSinNombre.take(40))
+                        for (final s in _diag!.dniSinNombre)
                           ListTile(dense: true, title: Text(s)),
                       ],
                     ),
                 ],
                 ..._fijo(rep),
                 ..._groups(rep),
+                TrasladosAplicar(
+                  report: rep,
+                  ope: widget.ope,
+                  onDone: (pendientes) async {
+                    await _marcar(pendientes);
+                    for (final s in censusSources) {
+                      ref.invalidate(censusProviderFor(s));
+                    }
+                    await _recalc();
+                    if (mounted) setState(() {});
+                  },
+                ),
               ],
             ],
           ),

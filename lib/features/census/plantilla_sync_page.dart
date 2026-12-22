@@ -2,62 +2,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
-import 'census_search.dart';
 import 'census_source.dart';
-import 'plantilla_centros.dart';
 import 'plantilla_page.dart';
+import 'plantilla_pasar.dart';
 import 'plantilla_pdf.dart';
-import 'traslados_matcher.dart';
-
-typedef _Cambio = ({String key, CensusPerson p, String centro, String estado});
-
-String _dni(String d) => d.toUpperCase().replaceAll(RegExp(r'[\s\-.]'), '');
-
-/// Afiliados de la plantilla que no están activos en AGS Sur.
-List<_Cambio> _cambios(PlantillaData data, List<CensusPerson> ags) {
-  final out = <_Cambio>[];
-  final seen = <String>{};
-  for (final it in data.items) {
-    final r = it.row;
-    var p = it.person;
-    var estado = '';
-    if (p != null && it.source == censusSources.first) {
-      final centro = p.get(CensusKeys.center).trim().toUpperCase();
-      if (centro != 'DESEMPLEADOS') continue;
-      estado = 'Desempleado en AGS Sur';
-    } else {
-      // Marcado a mano como no afiliado en Revisar.
-      if (p == null && data.decididas.contains(plantillaKey(r))) continue;
-      CensusPerson? baja;
-      for (final a in ags) {
-        if (a.isActive) continue;
-        final d = _dni(a.dni);
-        if (d.length == 9 &&
-            d.substring(r.off, r.off + 4) == r.d4 &&
-            nameMatch(a.name, r.name, bRecortado: true) > 0) {
-          baja = a;
-          break;
-        }
-      }
-      if (baja != null) {
-        p = baja;
-        estado = 'Baja en AGS Sur';
-      } else if (p != null) {
-        estado = 'Solo en Provincial';
-      }
-    }
-    if (p == null) continue;
-    if (p.get(CensusKeys.center).toUpperCase().contains('JUBILAD')) continue;
-    final key = _dni(p.dni).isNotEmpty ? _dni(p.dni) : foldText(p.name);
-    if (!seen.add(key)) continue;
-    out.add((key: key, p: p, centro: r.center, estado: estado));
-  }
-  out.sort((a, b) => foldText(a.p.name).compareTo(foldText(b.p.name)));
-  return out;
-}
+import 'plantilla_revisar_page.dart';
 
 class PlantillaSyncPage extends ConsumerStatefulWidget {
   const PlantillaSyncPage({super.key});
@@ -67,189 +18,236 @@ class PlantillaSyncPage extends ConsumerStatefulWidget {
 }
 
 class _PlantillaSyncPageState extends ConsumerState<PlantillaSyncPage> {
-  final _off = <String>{};
+  List<Map<String, String>> _files = [];
   bool _busy = false;
-  String _resultado = '';
-  List<String> _revisar = [];
+  String? _error;
+  int? _sel;
+  List<List<String>> _entran = [];
+  List<List<String>> _salen = [];
+  List<List<String>> _cambian = [];
 
-  String _resumen(List<String> avisos, List<String> revisar, int total) {
-    final re = avisos.where((a) => a.startsWith('REACTIVAR ')).length;
-    final pasa = avisos.where((a) => a.startsWith('PASA AL AGS SUR ')).length;
-    final otros = avisos.where(
-      (a) =>
-          !a.startsWith('REACTIVAR ') &&
-          !a.startsWith('PASA AL AGS SUR ') &&
-          !a.startsWith('SIMULACRO'),
-    );
-    return [
-      'Marcados: $total',
-      'Se reactivan: $re',
-      'Pasan desde el Provincial: $pasa',
-      'A revisar: ${revisar.length}',
-      'Sin cambios: ${total - re - pasa - revisar.length}',
-      ...otros,
-    ].join('\n');
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_loadList);
   }
 
-  Future<void> _run(List<_Cambio> sel) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final lista = [
-      for (final c in sel)
-        {'name': c.p.name, 'dni': c.p.dni, 'tel': c.p.phone, 'centro': centroNuestro(c.centro)},
-    ];
-    setState(() => _busy = true);
+  Future<void> _run(Future<void> Function() job) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final sim = await activarAgsProxy(lista, simular: true);
-      if (!mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Simulación'),
-          content: SingleChildScrollView(
-            child: Text(_resumen(sim.avisos, sim.revisar, lista.length)),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Aplicar'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true || !mounted) return;
-      final res = await activarAgsProxy(lista, simular: false);
-      if (!mounted) return;
-      final simulado = res.avisos.any((a) => a.startsWith('SIMULACRO'));
-      setState(() {
-        _resultado =
-            '${simulado ? 'SIMULACRO: no se ha escrito nada' : 'Aplicado'}\n'
-            '${_resumen(res.avisos, res.revisar, lista.length)}';
-        _revisar = res.revisar;
-      });
-      if (!simulado) {
-        for (final s in censusSources) {
-          ref.read(censusProviderFor(s).notifier).loadFromGoogle();
-        }
-        ref.invalidate(plantillaProvider);
-      }
+      await job();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
+      _error = '$e';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _pdf() async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await exportPlantillaPdf(
-        'Plantilla a revisar',
-        const ['Persona y motivo'],
-        [
-          for (final r in _revisar) [r],
+  Future<void> _loadList() => _run(() async {
+    _sel = null;
+    _files = await fetchCarpetaProxy('plantilla');
+  });
+
+  Map<String, PlantillaRow> _porClave(List<PlantillaRow> rows) => {
+    for (final r in rows) plantillaKey(r): r,
+  };
+
+  String _datos(PlantillaRow r) =>
+      '${r.center} · ${r.link} · ${r.pct == null ? '' : '${r.pct}%'}';
+
+  List<String> _fila(PlantillaRow r) => [r.name, r.dni, _datos(r)];
+
+  Future<void> _compare(int i) => _run(() async {
+    _sel = null;
+    final rows = readPlantilla(
+      await fetchArchivoProxy('plantilla', _files[i]['id'] ?? ''),
+    );
+    if (rows.isEmpty) {
+      throw StateError('${_files[i]['name']} no tiene filas válidas.');
+    }
+    final nuevo = _porClave(rows);
+    final base = await fetchPlantillaBaseProxy();
+    final viejo = _porClave(readPlantilla(base.bytes));
+    _entran = [
+      for (final e in nuevo.entries)
+        if (!viejo.containsKey(e.key)) _fila(e.value),
+    ];
+    _salen = [
+      for (final e in viejo.entries)
+        if (!nuevo.containsKey(e.key)) _fila(e.value),
+    ];
+    _cambian = [
+      for (final e in nuevo.entries)
+        if (viejo[e.key] != null && _datos(viejo[e.key]!) != _datos(e.value))
+          [
+            e.value.name,
+            e.value.dni,
+            '${_datos(viejo[e.key]!)}  →  ${_datos(e.value)}',
+          ],
+    ];
+    _sel = i;
+  });
+
+  Future<void> _actualizar() async {
+    final f = _files[_sel!];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Actualizar plantilla'),
+        content: Text(
+          'La hoja base se sobrescribirá con ${f['name']}.\n'
+          'Entran ${_entran.length}, ya no están ${_salen.length}, '
+          'cambian ${_cambian.length}.\n'
+          'Los que casen con seguridad pasan al AGS Sur.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(c).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(c).pop(true),
+            child: const Text('Actualizar'),
+          ),
         ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _run(() async {
+      await actualizarPlantillaProxy(f['id'] ?? '');
+      if (!mounted) return;
+      ref.invalidate(plantillaProvider);
+      await _pasarSeguros();
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const PlantillaPage()),
       );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('No se pudo crear el PDF: $e')),
+    });
+  }
+
+  /// Pasa al AGS Sur a quien casa con seguridad; las dudas quedan en Revisar.
+  Future<void> _pasarSeguros() async {
+    final sub = ref.listenManual(plantillaRevisarProvider, (a, b) {});
+    try {
+      final data = await ref.read(plantillaProvider.future);
+      if (data.aviso.isNotEmpty) {
+        throw StateError(
+          'Plantilla actualizada, pero no se pasa nadie al AGS Sur.${data.aviso}',
+        );
+      }
+      final dudas = await ref.read(plantillaRevisarProvider.future);
+      if (!mounted) return;
+      final lista = porPasar(
+        data,
+        ref.read(censusProviderFor(censusSources.first)).people,
+        {for (final c in dudas) c.key},
       );
+      if (lista.isEmpty) return;
+      final escrito = await pasarAlAgs(context, [
+        for (final x in lista) x.envio,
+      ]);
+      if (escrito && mounted) {
+        for (final s in censusSources) {
+          await ref.read(censusProviderFor(s).notifier).loadFromGoogle();
+        }
+        ref.invalidate(plantillaProvider);
+      }
+    } finally {
+      sub.close();
     }
   }
 
+  Future<void> _pdf() => _run(() async {
+    await exportPlantillaPdf(
+      'Cambios de plantilla',
+      const ['Tipo', 'Nombre', 'DNI', 'Centro, vinculación y jornada'],
+      [
+        for (final r in _entran) ['ENTRA', ...r],
+        for (final r in _salen) ['YA NO ESTÁ', ...r],
+        for (final r in _cambian) ['CAMBIA', ...r],
+      ],
+    );
+  });
+
+  Widget _grupo(String titulo, List<List<String>> l) => ExpansionTile(
+    title: Text(
+      '$titulo · ${l.length}',
+      style: const TextStyle(fontWeight: FontWeight.w700),
+    ),
+    children: [
+      for (final r in l.take(200))
+        ListTile(
+          dense: true,
+          title: Text(r[0]),
+          subtitle: Text('${r[1]} · ${r[2]}'),
+        ),
+      if (l.length > 200)
+        ListTile(title: Text('… y ${l.length - 200} más (todas en el PDF)')),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    final plantilla = ref.watch(plantillaProvider);
-    final ags = ref.watch(censusProviderFor(censusSources.first)).people;
     return Scaffold(
       appBar: AppBar(title: const Text('Sincronizar plantilla')),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 700),
-          child: Padding(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: ListView(
             padding: const EdgeInsets.all(16),
-            child: plantilla.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Column(
+            children: [
+              Row(
                 children: [
-                  Text('$e'),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () => ref.invalidate(plantillaProvider),
-                    child: const Text('Reintentar'),
+                  const Expanded(
+                    child: Text(
+                      'Archivos de la carpeta de Drive (el más reciente arriba)',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Actualizar lista',
+                    onPressed: _busy ? null : _loadList,
+                    icon: const Icon(Icons.refresh),
                   ),
                 ],
               ),
-              data: (d) {
-                final all = _cambios(d, ags);
-                final sel = [
-                  for (final c in all)
-                    if (!_off.contains(c.key)) c,
-                ];
-                final todos = sel.length == all.length;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(d.file, style: Theme.of(context).textTheme.bodySmall),
-                    Text(
-                      'Para pasar al AGS Sur: ${all.length} · Marcados: ${sel.length}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    TextButton(
-                      onPressed: all.isEmpty || _busy
-                          ? null
-                          : () => setState(() {
-                              if (todos) {
-                                _off.addAll(all.map((c) => c.key));
-                              } else {
-                                _off.clear();
-                              }
-                            }),
-                      child: Text(todos ? 'Desmarcar todos' : 'Marcar todos'),
-                    ),
-                    if (_resultado.isNotEmpty) Text(_resultado),
-                    if (_revisar.isNotEmpty)
-                      TextButton.icon(
-                        onPressed: _pdf,
-                        icon: const Icon(Icons.picture_as_pdf),
-                        label: const Text('PDF de lo que hay que revisar'),
-                      ),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: all.length,
-                        itemBuilder: (_, i) {
-                          final c = all[i];
-                          return CheckboxListTile(
-                            value: !_off.contains(c.key),
-                            title: Text(c.p.name),
-                            subtitle: Text('${c.estado} · ${centroNuestro(c.centro)}'),
-                            onChanged: _busy
-                                ? null
-                                : (v) => setState(() {
-                                    if (v == true) {
-                                      _off.remove(c.key);
-                                    } else {
-                                      _off.add(c.key);
-                                    }
-                                  }),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (_busy) const LinearProgressIndicator(),
-                    FilledButton.icon(
-                      onPressed: _busy || sel.isEmpty ? null : () => _run(sel),
-                      icon: const Icon(Icons.sync),
-                      label: const Text('REALIZAR SINCRONIZACIÓN'),
-                    ),
-                  ],
-                );
-              },
-            ),
+              for (var i = 0; i < _files.length; i++)
+                ListTile(
+                  dense: true,
+                  selected: _sel == i,
+                  leading: const Icon(Icons.table_chart),
+                  title: Text(_files[i]['name'] ?? ''),
+                  subtitle: Text(_files[i]['updated'] ?? ''),
+                  onTap: _busy ? null : () => _compare(i),
+                ),
+              if (_busy) const LinearProgressIndicator(),
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              if (_sel != null) ...[
+                const Divider(height: 24),
+                _grupo('Entran', _entran),
+                _grupo('Ya no están', _salen),
+                _grupo('Cambian', _cambian),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _pdf,
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: const Text('PDF de los cambios'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _actualizar,
+                  icon: const Icon(Icons.sync),
+                  label: const Text('Actualizar plantilla'),
+                ),
+              ],
+            ],
           ),
         ),
       ),
