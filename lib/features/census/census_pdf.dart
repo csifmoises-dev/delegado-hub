@@ -7,7 +7,7 @@ import 'pdf_output.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
-Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
+Future<void> exportCensusPdf(String title, List<CensusPerson> people, {bool ubicacion = false}) async {
   final now = DateTime.now();
   final stamp =
       '${_two(now.day)}/${_two(now.month)}/${now.year} ${_two(now.hour)}:${_two(now.minute)}';
@@ -34,13 +34,13 @@ Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
       ),
       build: (_) => [
         pw.TableHelper.fromTextArray(
-          headers: const [
+          headers: [
             'Nombre',
             'Teléfono',
             'Categoría',
             'Centro',
             'Servicio',
-            'Estado',
+            ubicacion ? 'Nueva ubicación' : 'Estado',
           ],
           data: [
             for (final p in people)
@@ -50,7 +50,7 @@ Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
                 p.get(CensusKeys.category),
                 p.get(CensusKeys.center),
                 p.get(CensusKeys.service),
-                p.isActive ? 'ACTIVO' : 'BAJA',
+                ubicacion ? '' : (p.isActive ? 'ACTIVO' : 'BAJA'),
               ],
           ],
           headerStyle: pw.TextStyle(
@@ -66,7 +66,7 @@ Future<void> exportCensusPdf(String title, List<CensusPerson> people) async {
             2: const pw.FlexColumnWidth(2.5),
             3: const pw.FlexColumnWidth(3),
             4: const pw.FlexColumnWidth(2.5),
-            5: const pw.FlexColumnWidth(1),
+            5: pw.FlexColumnWidth(ubicacion ? 3 : 1),
           },
         ),
       ],

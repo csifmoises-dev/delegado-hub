@@ -6,6 +6,8 @@ import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
 import 'census_person.dart';
 import 'census_search.dart';
 import 'traslados_destinos.dart';
+import 'name_match.dart';
+export 'name_match.dart' show nameMatch, nameTokens, nameLevel, nameWords, NameLevel, nameMatchSinComa;
 
 /// Filas del listado que no se pudieron leer (se acumula entre archivos).
 int trasladosSkipped = 0;
@@ -76,27 +78,6 @@ class TrasladoReport {
   final int notFound;
   final int ambiguous;
   final int agsSinDni;
-}
-
-const _stop = {'de', 'del', 'la', 'las', 'los', 'y', 'e'};
-
-Set<String> nameTokens(String s) =>
-    foldText(s)
-        .split(RegExp(r'[^a-z]+'))
-        .where((t) => t.isNotEmpty && !_stop.contains(t))
-        .toSet();
-
-/// 0 = no coincide, 1 = parecido, 2 = igual.
-int nameMatch(String a, String b) {
-  final x = nameTokens(a);
-  final y = nameTokens(b);
-  if (x.isEmpty || y.isEmpty) return 0;
-  if (x.length == y.length && x.containsAll(y)) return 2;
-  final inter = x.intersection(y).length;
-  final small = x.length < y.length ? x.length : y.length;
-  if (small >= 2 && inter == small) return 1;
-  if (inter / x.union(y).length >= 0.7) return 1;
-  return 0;
 }
 
 String _norm(String s) => s.toUpperCase().replaceAll(RegExp(r'[\s\-.]'), '');

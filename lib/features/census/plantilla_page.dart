@@ -1,6 +1,6 @@
 // lib/features/census/plantilla_page.dart
-import 'dart:typed_data';
 
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
@@ -10,6 +10,8 @@ import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
 import 'census_search.dart';
+import 'plantilla_pdf.dart';
+import 'plantilla_revisar_page.dart';
 import 'census_source.dart';
 import 'traslados_matcher.dart';
 
@@ -106,7 +108,7 @@ CensusPerson? _best(Map<String, List<CensusPerson>> idx, PlantillaRow r) {
   CensusPerson? best;
   var bs = 0;
   for (final p in idx['${r.off}:${r.d4}'] ?? const <CensusPerson>[]) {
-    final s = nameMatch(p.name, r.name);
+    final s = nameMatch(p.name, r.name, bRecortado: true);
     if (s > bs) {
       best = p;
       bs = s;
@@ -124,9 +126,11 @@ class PlantillaItem {
 }
 
 class PlantillaData {
-  const PlantillaData(this.items, this.file);
+  const PlantillaData(this.items, this.file, this.decididas, this.aviso);
   final List<PlantillaItem> items;
   final String file;
+  final Set<String> decididas;
+  final String aviso;
 }
 
 /// Todas las palabras escritas, en cualquier orden, sobre nombre, centro,
@@ -172,8 +176,48 @@ final plantillaProvider = FutureProvider<PlantillaData>((ref) async {
   final ags = censusSources.first, gen = censusSources.last;
   final ia = _idx(await load(ags));
   final ig = _idx(await load(gen));
+  final guardadas = <String, List<String>>{};
+  var aviso = '';
+  try {
+    for (final v in (await fetchRevisionProxy()).skip(1)) {
+      if (v.length >= 7) guardadas[v[0]] = v;
+    }
+  } catch (e) {
+    aviso = '\nNo se pudieron leer las decisiones guardadas: $e';
+  }
+  String norm(String d) => d.toUpperCase().replaceAll(RegExp(r'[\s\-.]'), '');
+  (CensusPerson, CensusSource)? buscar(List<String> v) {
+    final dni = norm(v[3]);
+    for (final s in [ags, gen]) {
+      for (final p in ref.read(censusProviderFor(s)).people) {
+        if (!p.isActive) continue;
+        final igual = dni.isNotEmpty
+            ? norm(p.dni) == dni
+            : foldText(p.name) == foldText(v[2]);
+        if (igual) return (p, s);
+      }
+    }
+    return null;
+  }
+
   final items = <PlantillaItem>[];
+  final decididas = <String>{};
   for (final r in rows) {
+    final key = plantillaKey(r);
+    final v = guardadas[key];
+    if (v != null && v[6] == 'NO') {
+      decididas.add(key);
+      items.add(PlantillaItem(r, null, null));
+      continue;
+    }
+    if (v != null && v[6] == 'SI') {
+      final c = buscar(v);
+      if (c != null) {
+        decididas.add(key);
+        items.add(PlantillaItem(r, c.$1, c.$2));
+        continue;
+      }
+    }
     final a = _best(ia, r);
     if (a != null) {
       items.add(PlantillaItem(r, a, ags));
@@ -182,9 +226,15 @@ final plantillaProvider = FutureProvider<PlantillaData>((ref) async {
     final g = _best(ig, r);
     items.add(PlantillaItem(r, g, g == null ? null : gen));
   }
-  return PlantillaData(items, '${f['name']} · ${f['updated']}');
+  return PlantillaData(
+    items,
+    '${f['name']} · ${f['updated']}',
+    decididas,
+    aviso,
+  );
 });
 
+String plantillaKey(PlantillaRow r) => '${r.off}:${r.d4}:${foldText(r.name)}';
 class PlantillaTile extends StatelessWidget {
   const PlantillaTile({super.key, required this.item});
 
@@ -292,6 +342,34 @@ class _PlantillaPageState extends ConsumerState<PlantillaPage> {
   String _q = '';
   int _f = 0;
 
+  Future<void> _pdf(PlantillaData d) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await exportPlantillaPdf(
+        'Plantilla AGS Sur',
+        const ['Nombre', 'DNI', 'Centro', 'Categoría', 'Vinculación', 'Jornada', 'Afiliado'],
+        [
+          for (final it in d.items)
+            if ((_f == 0 || (_f == 1) == it.afiliado) &&
+                plantillaMatches(it, _q))
+              [
+                it.row.name,
+                it.row.dni,
+                it.row.center,
+                it.row.category,
+                it.row.link,
+                it.row.pct == null ? '' : '${it.row.pct}%',
+                it.afiliado ? 'SI' : 'NO',
+              ],
+        ],
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo crear el PDF: $e')),
+      );
+    }
+  }
+
   Widget _content(PlantillaData d) {
     final shown = [
       for (final it in d.items)
@@ -302,7 +380,7 @@ class _PlantillaPageState extends ConsumerState<PlantillaPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(d.file, style: Theme.of(context).textTheme.bodySmall),
+        Text('${d.file}${d.aviso}', style: Theme.of(context).textTheme.bodySmall),
         Text(
           'Plantilla: ${d.items.length} · Afiliados: $afil · No afiliados: ${d.items.length - afil}',
           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -352,7 +430,28 @@ class _PlantillaPageState extends ConsumerState<PlantillaPage> {
   Widget build(BuildContext context) {
     final async = ref.watch(plantillaProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Plantilla AGS Sur de Sevilla')),
+      appBar: AppBar(
+        title: const Text('Plantilla AGS Sur de Sevilla'),
+        actions: [
+          IconButton(
+            tooltip: 'Listado PDF',
+            icon: const Icon(Icons.picture_as_pdf),
+            onPressed: async.asData == null
+                ? null
+                : () => _pdf(async.asData!.value),
+          ),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: Text(
+              'Revisar (${ref.watch(plantillaRevisarProvider).asData?.value.length ?? '…'})',
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const PlantillaRevisarPage()),
+            ),
+          ),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),

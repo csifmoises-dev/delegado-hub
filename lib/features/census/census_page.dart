@@ -14,6 +14,7 @@ import 'census_sort.dart';
 import 'census_sort_menu.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
+import 'plantilla_faltan_page.dart';
 
 class CensusPage extends ConsumerStatefulWidget {
   const CensusPage({super.key, required this.source});
@@ -103,6 +104,15 @@ class _CensusPageState extends ConsumerState<CensusPage>
                 ],
               ),
         actions: [
+          if (_isAgsSur)
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              icon: const Icon(Icons.person_search),
+              label: const Text('No en Plantilla'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const PlantillaFaltanPage()),
+              ),
+            ),
           IconButton(
             tooltip: filtering
                 ? 'Listado PDF (${results.length} resultados)'

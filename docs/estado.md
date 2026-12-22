@@ -142,3 +142,63 @@ App de difusión para delegados de CSIF (AGS Sur de Sevilla). Flutter (Windows, 
 - Procedimiento de publicacion: git pull; .\tools\subir_version.ps1 (sube +1 en pubspec, build_info y app_version.json); compilar APK; subirlo a Drive con Administrar versiones (el enlace no cambia); compilar web y desplegar AL FINAL; git add, commit, push. En el portatil igual (git pull antes para no pisar el numero).
 - Los moviles con el APK antiguo no tienen el aviso: hay que instalar a mano una vez la primera version con UpdateGate (build 1). La siguiente publicacion ya avisa.
 - 21/12/2026: aviso de version nueva probado en web (Chrome, simulando build 2): sale la barra "Hay una version nueva". En flutter run -d chrome salen dos avisos de debug (RenderBox was not laid out, didChangeViewFocus) solo al arrancar, sin efecto visible. app_version.json devuelto a build 1. Pendiente: probar en el APK (instalar a mano la primera version con UpdateGate) y en la web publicada.
+## Actualizacion 21/12/2026 (name_match)
+- Hecho: lib\features\census\name_match.dart (nameLevel: NO / DUDOSO / PROBABLE / IGUAL; nameMatch 0/1/2 con dudoso = 0; nameWords, nameTokens) y test\name_match_test.dart. traslados_matcher.dart (copia .bak_namematch) ya no define nameMatch ni nameTokens: los reexporta, así que censo_sync.dart y plantilla_page.dart no cambian. 43 tests en verde.
+- Reglas: partículas fuera (DE, DEL, LA, LAS, LOS, EL, Y, E, I, DA, DAS, DO, DOS, VAN, VON; SAN, SANTA y SANTOS se mantienen); orden indiferente; M/MA = MARIA si hay otra palabra; FCO/FRAN/PACO/CURRO = FRANCISCO y otros diminutivos; Mohamed y variantes. Erratas solo en palabras de 5 letras o más (Levenshtein ≤1 en 5-8 y ≤2 en 9 o más, y Jaro-Winkler ≥ 0,92). No son erratas: MARIA/MARTA/MARINA/MARISA ni el cambio de A/O final (MANUEL/MANUELA).
+- Decisión con DNI4 coincidente: IGUAL y PROBABLE actúan solos (en Traslados PROBABLE sigue como partial); IGUAL gana al PROBABLE; empate de nivel = ambigua, a revisar. DUDOSO no casa (aún sin pista en pantalla). Sin DNI4 coincidente, nunca hay emparejamiento.
+- Pendiente: medir con Censo_Provincial_17_12_2026.xlsx y Plantilla_AGS_Sur_de_Sevilla.xlsx (casan / dudosos / ambiguos); pista "¿es esta fila?" para los DUDOSO; decidir si Plantilla y Sincronizar usan nameLevel (hoy usan nameMatch).
+Con el cambio de name_match hemos pasado de 523 afiliados a 581. Pero nose cuales si hay dudosos deberian aparecer en algun sitio para verificarlos y sacar listado. 
+A parte otro punto de verificacion, es la categorias, e incluso el servicio.
+## Actualizacion 21/12/2026 (name_match: algoritmo por apellidos y nombres de pila)
+- Hecho (analyze y test en verde): lib\features\census\name_match.dart reescrito (copias .bak_algoritmo2 de name_match.dart, test\name_match_test.dart y plantilla_page.dart; .bak_export de traslados_matcher.dart). nameLevel(a, b, {aRecortado, bRecortado}) y nameMatch (0/1/2, dudoso = 0). traslados_matcher.dart los reexporta, incluido el contador nameMatchSinComa. plantilla_page.dart llama a nameMatch(p.name, r.name, bRecortado: true).
+- Reglas: formato APELLIDOS, NOMBRE (se corta por la primera coma). Particulas (DE, DEL, LA, LAS, LOS, EL, Y, E, I, DA, DAS, DO, DOS, VAN, VON) ignoradas en cualquier posicion; SAN, SANTA y SANTOS no. Apellidos: en orden (1 con 1, 2 con 2), sin fundir repetidos (AGUILAR AGUILAR = dos); otro orden o un apellido sin pareja = NO; un solo apellido de verdad o errata dudosa (GILAVER/GILABERT) = DUDOSO. Nombres de pila: mismos y en orden = IGUAL; un nombre de menos, inicial (CARMEN V), errata clara, recorte o MARIA inicial ausente (ELENA / MARIA ELENA, M CARMEN / CARMEN) = PROBABLE; mismos nombres en otro orden (ELENA MARIA / MARIA ELENA) = DUDOSO; un nombre sin pareja (OLGA / MARIA ELENA) = NO. Erratas solo en palabras de 5 letras o mas (Levenshtein <=1 en 5-8 y <=2 en 9 o mas, Jaro-Winkler >=0,92); MARIA/MARTA/MARINA/MARISA y el cambio de A/O final (MANUEL/MANUELA) no son erratas. Diminutivos y abreviaturas: FCO, FRAN, PACO, CURRO, PEPE, LOLA, NACHO, CHARO, CONCHI, MANOLO, M/MA = MARIA, Mohamed y variantes.
+- Recorte: la plantilla trae el campo del nombre de pila cortado a 10 caracteres (MARIA ISAB, JOSE ANTON). Solo se aplica al lado marcado como recortado (la plantilla), solo al ultimo nombre y solo si el campo mide 10: PROBABLE. Si la palabra cortada es un nombre completo corriente (MAR, JOSE, ANA...; lista _completos) = DUDOSO.
+- Decision con DNI4 coincidente: IGUAL y PROBABLE actuan solos (en Traslados PROBABLE sigue como partial); IGUAL gana al PROBABLE; empate de nivel = ambigua, a revisar; DUDOSO no casa. Sin DNI4 coincidente nunca hay emparejamiento. DNI4 siempre en los caracteres 4 a 7 (plantilla ***9999**; censo DNI y NIE), nunca se cruzan posiciones.
+- Datos: todos los nombres del censo (6.301) y de la plantilla (6.043) llevan coma. Un nombre sin coma usa el metodo antiguo y suma a nameMatchSinComa (todavia no se muestra en pantalla).
+- Medicion con Censo_Provincial_17_12_2026.xlsx y Plantilla_AGS_Sur_de_Sevilla.xlsx (en Python, mismas reglas): 2.908 sin candidato DNI4, 2.551 NO, 534 IGUAL, 48 PROBABLE, 3 DUDOSO (GONZALEZ GOMEZ Encarnacion Pilar / Pilar Encarnacion; RUEDA GILAVER / GILABERT Elisa; DURAN HIDALGO Isabel Mar / Maria), 0 ambiguas. El nameMatch antiguo daba 517 coincidencias; ahora 582.
+- Efecto: Plantilla, Traslados y Sincronizar > Censo (censo_sync.dart, lineas 263 y 429) usan nameMatch. Sincronizar > Censo lo usa sin DNI4: comprobar que sus cifras de REVISAR no cambian de forma rara. Los DUDOSO no se ven en pantalla (en Plantilla salen como no afiliado).
+- Siguiente: (1) ver los dudosos en la app: filtro "A revisar" en la pantalla Plantilla con la persona de la plantilla y el candidato del censo lado a lado y boton Ver ficha (propuesta, sin confirmar; necesita volcar plantilla_page.dart); (2) aviso en pantalla si nameMatchSinComa > 0; (3) lo anterior de Plantilla: filtro "AGS Sur sin plantilla", entrada en Sincronizar, informe y escritura real.
+- Para seguir en otro chat: pedir primero el comando de contexto del inicio de chat.
+## Actualizacion 22/12/2026 (plantilla: A revisar)
+- Bloque A revisar: plantilla_revisar_page.dart existe=True; boton enlazado en plantilla_page.dart=True. Marcar Si/No y Confirmar, todavia sin guardar. El usuario no ve el boton (en revision).
+- Pedido: PDF del listado en Plantilla (como en los censos) y entrada de Plantilla en Sincronizar para actualizar con un archivo nuevo.
+- Pendiente despues: guardar decisiones en pestana REVISION PLANTILLA (hoja AGS Sur) con Apps Script.
+
+- 22/12/2026: boton A revisar en blanco (antes no se veia sobre la cabecera). Listado PDF en Plantilla (respeta filtro y busqueda) y en A revisar (plantilla_pdf.dart). Pendiente de probar. Siguiente: entrada Plantilla en Sincronizar.
+
+- 22/12/2026: el boton A revisar pasa a llamarse Revisar (tambien el titulo de su pantalla y del PDF).
+
+- 22/12/2026: Revisar mostraba 182 casos con gente sin relacion. Criterio corregido: solo mismo DNI con nombre dudoso, mas afiliados por nombre probable (quitados 'algun apellido' y 'DNI distinto'). Pendiente comprobar la cifra.
+
+- 22/12/2026: Revisar comprobado por el usuario: coinciden todos salvo dos (marcar No). Anadido boton Marcar todos. Siguiente: guardar las decisiones en la pestana REVISION PLANTILLA y que cuenten como afiliado / no afiliado.
+
+## Resumen 22/12/2026 (Plantilla AGS Sur, manda sobre lo anterior)
+- Pantalla Plantilla: 588 afiliados (dato del usuario). Boton Revisar en blanco (casos con mismo DNI: nombre dudoso y afiliados por nombre probable), Ver ficha, Es afiliado / No es afiliado, Marcar todos y Confirmar. Listado PDF en Plantilla y en Revisar.
+- Confirmar TODAVIA NO GUARDA: solo informa. Las marcas se pierden al salir.
+- Fallo visto: dos dudosos sin relacion (una sola palabra comun). Algunos nombres del censo vienen sin coma y name_match usa el metodo antiguo (bolsa de palabras), sin exigir orden de apellidos; afecta tambien al cruce de afiliados. En Revisar se exigen ahora 2 palabras comunes en esos casos (filtro aplicado en esta ejecucion: True).
+- Pendiente, en orden: (1) comprobar Revisar; (2) guardar decisiones en la pestana REVISION PLANTILLA (hoja AGS Sur) con Apps Script (accion nueva en doPost, simulacion y copia) y que cuenten como afiliado / no afiliado; (3) paso al AGS Sur de quien solo esta en el Provincial, con simulacion, copia y confirmacion; (4) entrada Plantilla en Sincronizar, entre Censo y Traslados, con informe y PDF; (5) contar cuantos nombres de nuestros censos no tienen coma y decidir como compararlos; (6) AGS Sur sin plantilla.
+- Sin commit: name_match.dart, su test y los cambios de plantilla de hoy.
+
+- 22/12/2026: guardado de Revisar, paso 1 (Apps Script): funciones en Recuperar.gs=True; acciones en doPost=True (pestana REVISION PLANTILLA, simulacion por defecto y copia antes de escribir). Falta confirmar version publicada. Siguiente: la app guarda con Confirmar y lee las decisiones (Si = verde con Ver ficha).
+
+- 22/12/2026: guardado de Revisar, paso 2 (app): Confirmar guarda en REVISION PLANTILLA y el cruce aplica las decisiones (SI = afiliado con ficha, NO = no afiliado, no se vuelven a preguntar). Pendiente probar.
+- Al cambiar el archivo de plantilla: la lista ya se actualiza sola. Sin hacer: pasar al AGS Sur los que solo estan en el Provincial, y los de AGS Sur que ya no esten en la plantilla. Decision abierta: confirmarlos uno a uno (recomendado) o automatico.
+
+- 22/12/2026 (regla, manda sobre 'desafiliados solo aviso'): los desafiliados que salgan en la Plantilla se ignoran (no se recuperan, no se cuentan, no se avisan); solo se comprueban para no crear ficha nueva.
+
+## Cierre 22/12/2026 (Plantilla)
+- Apps Script paso al AGS Sur: activarAgs_ en Recuperar.gs=True; accion activarAgs en doPost=True. ACTIVAR_SIMULAR = true (solo simula). Falta confirmar version publicada.
+- Hace: reactiva bajas y desempleados del AGS Sur y pasa al AGS Sur a quien solo esta en el Provincial; centro de la plantilla. Desafiliados y jubilados se ignoran. A revisar: centro no reconocido, otra provincia, No activos del Provincial, no encontrado.
+- Siguiente: (1) app: Sincronizar > Plantilla (entre Censo y Traslados) que envie los afiliados a activarAgs en simulacion, cruzando tambien con los inactivos; (2) tabla de equivalencias de centros con lo que salga sin reconocer; (3) recuperar de No activos del Provincial; (4) probar guardado de Revisar y nombres cambiados si no se ha hecho; (5) AGS Sur que ya no esta en la plantilla; (6) Sincronizar Censo: freno de bajas y recuperar a quien reaparece.
+
+- 22/12/2026: boton Copiar centros en Plantilla (centros de la plantilla, personas y coincidencia, mas nuestra lista) para hacer la tabla de equivalencias. Siguiente: tabla de centros y Sincronizar > Plantilla.
+
+- 22/12/2026: boton Sin plantilla en Censo AGS Sur (plantilla_faltan_page.dart): activos que no casan con ningun afiliado de la plantilla, con PDF. Solo consulta. Pendiente de probar.
+
+- 22/12/2026: el boton Sin plantilla pasa a llamarse No en Plantilla (tambien el titulo de la pantalla y del PDF).
+
+- 22/12/2026: el PDF de No en Plantilla lleva la columna Nueva ubicacion (vacia) en vez de Estado.
+
+- 22/12/2026: Sincronizar > Plantilla (plantilla_sync_page.dart, activarAgsProxy): marcar/desmarcar, simulacion, confirmacion y PDF de lo que revisar. Script con ACTIVAR_SIMULAR = true. Pendiente de probar.
+
+- 22/12/2026: tabla de equivalencias de centros (plantilla_centros.dart) aplicada en Sincronizar > Plantilla; quitado el boton Copiar centros. Siguiente: probar cifras en simulacion, ACTIVAR_SIMULAR = false con una persona, y recuperar de No activos del Provincial.

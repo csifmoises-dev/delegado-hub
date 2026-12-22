@@ -16,6 +16,7 @@ import 'census_providers.dart';
 import 'census_source.dart';
 import 'census_tile.dart';
 import 'plantilla_page.dart';
+import 'plantilla_sync_page.dart';
 import 'traslados_page.dart';
 
 const _minChars = 3;
@@ -275,6 +276,10 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const CensoSyncPage()),
                 );
+              } else if (v == 'plantilla') {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const PlantillaSyncPage()),
+                );
               } else if (v == 'traslados') {
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const TrasladosPage()),
@@ -283,6 +288,7 @@ class _CensusHubPageState extends ConsumerState<CensusHubPage> {
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'censo', child: Text('Censo')),
+              PopupMenuItem(value: 'plantilla', child: Text('Plantilla')),
               PopupMenuItem(value: 'traslados', child: Text('Traslados')),
               PopupMenuItem(
                 value: 'opes',

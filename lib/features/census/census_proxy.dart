@@ -308,3 +308,38 @@ Future<Uint8List> fetchArchivoProxy(String carpeta, String fileId) async {
   });
   return base64Decode('${json['data']}');
 }
+
+/// Decisiones guardadas de la pantalla Revisar (pestana REVISION PLANTILLA).
+Future<List<List<String>>> fetchRevisionProxy() async {
+  final json = await _call({'action': 'revisionPlantilla'});
+  final values = (json['values'] as List?) ?? [];
+  return [
+    for (final r in values) [for (final c in r as List) '$c'],
+  ];
+}
+
+Future<List<String>> guardarRevisionProxy(
+  List<Map<String, String>> lista,
+) async {
+  final json = await _call({
+    'action': 'guardarRevision',
+    'lista': lista,
+    'simular': false,
+  });
+  return _avisos(json);
+}
+
+
+/// Pasa al AGS Sur (o reactiva) a afiliados que están en la plantilla.
+Future<({List<String> avisos, List<String> revisar})> activarAgsProxy(
+  List<Map<String, String>> lista, {
+  required bool simular,
+}) async {
+  final json = await _call({
+    'action': 'activarAgs',
+    'lista': lista,
+    'simular': simular,
+  });
+  final rev = (json['revisar'] as List?) ?? [];
+  return (avisos: _avisos(json), revisar: [for (final r in rev) '$r']);
+}
