@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
 
 import 'census_form_page.dart';
+import 'census_new_page.dart';
+import 'plantilla_centros.dart';
 import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
@@ -309,6 +311,34 @@ class PlantillaTile extends StatelessWidget {
                   ),
               ],
             ),
+            if (!afil)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.person_add),
+                  label: const Text('Dar de alta'),
+                  onPressed: () async {
+                    final container = ProviderScope.containerOf(
+                      context,
+                      listen: false,
+                    );
+                    final ok = await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => CensusNewPage(
+                          source: censusSources.first,
+                          name: r.name,
+                          category: r.category,
+                          link: r.link,
+                          center: centroNuestro(r.center),
+                          dniOff: r.off,
+                          dniD4: r.d4,
+                        ),
+                      ),
+                    );
+                    if (ok == true) container.invalidate(plantillaProvider);
+                  },
+                ),
+              ),
             if (afil)
               Align(
                 alignment: Alignment.centerRight,

@@ -9,6 +9,7 @@ import 'census_options.dart';
 import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
+import 'census_search.dart';
 import 'census_source.dart';
 
 String _last9(String s) {
@@ -17,9 +18,24 @@ String _last9(String s) {
 }
 
 class CensusNewPage extends ConsumerStatefulWidget {
-  const CensusNewPage({super.key, required this.source});
+  const CensusNewPage({
+    super.key,
+    required this.source,
+    this.name,
+    this.category,
+    this.link,
+    this.center,
+    this.dniOff,
+    this.dniD4,
+  });
 
   final CensusSource source;
+  final String? name;
+  final String? category;
+  final String? link;
+  final String? center;
+  final int? dniOff;
+  final String? dniD4;
 
   @override
   ConsumerState<CensusNewPage> createState() => _CensusNewPageState();
@@ -41,6 +57,29 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
   List<String> _extra = [];
   bool _saving = false;
   String? _error;
+
+  String _match(Iterable<String> options, String? value) {
+    final v = foldText(value ?? '').trim();
+    for (final o in options) {
+      if (v.isNotEmpty && foldText(o).trim() == v) return o;
+    }
+    return '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _name.text = widget.name ?? '';
+    _sel[CensusKeys.category] = _match(kCategoriasOficiales, widget.category);
+    _sel[CensusKeys.link] = _match(
+      optionsFor(_people, CensusKeys.link),
+      widget.link,
+    );
+    _sel[CensusKeys.center] = _match(
+      optionsFor(_people, CensusKeys.center),
+      widget.center,
+    );
+  }
 
   @override
   void dispose() {
@@ -89,6 +128,14 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
     if (dni.isNotEmpty &&
         _people.any((x) => x.dni.toUpperCase() == dni)) {
       return 'Ya existe una persona con ese DNI';
+    }
+    final d4 = widget.dniD4;
+    final off = widget.dniOff;
+    if (d4 != null && off != null) {
+      if (dni.length != 9) return 'Falta el DNI completo';
+      if (dni.substring(off, off + 4) != d4) {
+        return 'El DNI no coincide con el de la plantilla';
+      }
     }
     final em = v[CensusKeys.email]!;
     if (em.isNotEmpty && !em.contains('@')) return 'Correo no válido';
@@ -142,7 +189,7 @@ class _CensusNewPageState extends ConsumerState<CensusNewPage> {
           const SnackBar(content: Text('Afiliado creado')),
         );
       }
-      nav.pop();
+      nav.pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() {

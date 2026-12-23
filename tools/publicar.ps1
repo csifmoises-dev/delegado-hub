@@ -18,10 +18,18 @@ flutter test; Comprobar 'test'
 flutter build apk --release --dart-define-from-file=env.json; Comprobar 'APK'
 $apk = Join-Path $PWD 'build\app\outputs\flutter-apk\app-release.apk'
 
-# Ruta del APK: se sube a mano a Drive y el script lo detecta solo.
-Start-Process "https://drive.google.com/file/d/$id/view"
-explorer.exe /select,"$apk"
-Write-Host 'SUBE AHORA el APK a Drive (Administrar versiones). No hay que pulsar nada aqui.'
+# El APK se copia a la unidad de Drive (cuenta csifagsss) y Drive lo sube solo.
+$destino = Get-PSDrive -PSProvider FileSystem |
+  ForEach-Object { Join-Path $_.Root 'Mi unidad\Agsss App\app-release.apk' } |
+  Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($destino) {
+  Copy-Item $apk $destino -Force
+  Write-Host "APK copiado a $destino. Drive lo esta subiendo."
+} else {
+  Start-Process "https://drive.google.com/file/d/$id/view"
+  explorer.exe /select,"$apk"
+  Write-Host 'No encuentro la unidad de Drive: SUBE el APK a mano (Administrar versiones).'
+}
 
 # La web no se publica hasta que Drive entregue el APK nuevo.
 $ProgressPreference = 'SilentlyContinue'

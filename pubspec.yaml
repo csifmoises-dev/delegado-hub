@@ -1,7 +1,7 @@
 name: delegado_hub
 description: "App de difusión de mensajes CSIF AGS Sur de Sevilla."
 publish_to: 'none'
-version: 1.0.0+3
+version: 1.0.0+5
 
 environment:
   sdk: ^3.14.0

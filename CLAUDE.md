@@ -19,7 +19,7 @@
 ## Compilación completa
 Cuando Claude lo vea necesario (cambios que hay que probar en web, móvil o Windows), incluye este comando al final del bloque:
 
-flutter pub get; if ($?) { flutter build web --release --pwa-strategy=none }; if ($?) { firebase deploy --only hosting --project delegado-hub-csif }; if ($?) { flutter build apk --release --dart-define-from-file=env.json }; if ($?) { flutter build windows --release --dart-define-from-file=env.json }; if ($?) { git add .; git commit -m "Actualizacion"; git push }
+.\tools\publicar.ps1
 
 Solo se lanza con analyze y test en verde, y con el visto bueno del usuario si la fase es nueva.
 

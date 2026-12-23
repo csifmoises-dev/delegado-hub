@@ -261,3 +261,7 @@ A parte otro punto de verificacion, es la categorias, e incluso el servicio.
 - 22/12/2026: build.gradle.kts con core library desugaring (lo pide ota_update). Copia .bak_desugar.
 
 - 22/12/2026: enlace del APK cambiado al archivo 1a_KLw-ZKtXfxtHGoXqHqCgexv_kpu5Zl. Nuevo tools\publicar.ps1 (version, APK, Drive, comprobacion, web, Windows y Git). Pendiente probar.
+
+- 22/12/2026: CLAUDE.md: la compilacion completa es .\tools\publicar.ps1 (sustituye al comando largo).
+
+- 23/12/2026: publicar.ps1 copia el APK a la unidad de Drive (H:\Mi unidad\Agsss App\app-release.apk) y Drive lo sube solo (copia .bak_drive). Pendiente probar en la proxima publicacion.
