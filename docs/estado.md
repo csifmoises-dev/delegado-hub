@@ -243,3 +243,21 @@ A parte otro punto de verificacion, es la categorias, e incluso el servicio.
 - 22/12/2026: marca de listado sincronizado en Traslados y OPE (marcaSync_ y marcasSync_ en el script): check verde, fecha, pendientes y aviso antes de repetir. Sin probar.
 - 22/12/2026: los pendientes de Traslados y OPE muestran tipo de cambio, centro de origen y destino y vinculacion.
 - 22/12/2026: en Traslados y OPE los pendientes (parcial, dudoso, desempleado, dos destinos, centro sin tabla) tienen 'Resolver y aplicar' persona a persona. Sin probar.
+
+- 22/12/2026: boton Actualizar junto a cerrar sesion (app_reload.dart): web recarga la pagina, APK y Windows vuelven a leer los datos sin cerrar sesion. Web: si al abrir hay version nueva se recarga sola (una vez por version); quitada la recarga por inactividad. firebase.json: no-cache para todo. Copias .bak_actualizar. Pendiente probar. Despues: guardado en segundo plano, en cola, escribiendo solo los campos cambiados.
+
+- 22/12/2026: boton Actualizar probado OK en Windows (dato nuevo sin cerrar sesion). Pendiente comprobar la recarga de la web al publicar. Siguiente: disenar guardado en cola, solo campos cambiados.
+
+- 22/12/2026: Guardar cambios en cola en segundo plano (save_queue.dart, save_alert.dart): la ficha se cierra al momento, sin indicador; si falla, pop up con Ir a la ficha y los cambios puestos. Sin DNI se comprueba nombre y telefono antes de escribir. Copias .bak_cola. Pendiente probar. La barra de version nueva aun no espera a la cola.
+
+- 22/12/2026: guardado en cola probado OK en Windows (guardar, fallo sin internet, pop up, Ir a la ficha y reintento). Pendiente: que la barra de version nueva espere a la cola; commit.
+
+- 22/12/2026: Difusion aparcada. Siguiente: listados PDF con logo y colores CSIF.
+
+- 22/12/2026: PDF con logo y colores CSIF (pdf_style.dart) en censos, Plantilla, Sincronizar censo y Grupos. Copias .bak_pdfcsif. Pendiente ver un PDF.
+
+- 22/12/2026: Android: ventana 'Hay una nueva version' con descarga e instalacion (ota_update). La barra web espera a la cola. Copias .bak_ota. Pendiente: comparar debug.keystore entre los dos PCs, compilar APK y probar.
+
+- 22/12/2026: build.gradle.kts con core library desugaring (lo pide ota_update). Copia .bak_desugar.
+
+- 22/12/2026: enlace del APK cambiado al archivo 1a_KLw-ZKtXfxtHGoXqHqCgexv_kpu5Zl. Nuevo tools\publicar.ps1 (version, APK, Drive, comprobacion, web, Windows y Git). Pendiente probar.

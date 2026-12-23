@@ -96,14 +96,46 @@ Future<List<String>> saveCensusRow(
   String dniAt(int i) => i < rows.length && dniCol < rows[i].length
       ? '${rows[i][dniCol]}'.trim()
       : '';
-  var target = (p.row > h && dniAt(p.row) == p.dni) ? p.row : -1;
-  if (target < 0 && p.dni.isNotEmpty) {
-    for (var i = h + 1; i < rows.length; i++) {
-      if (dniAt(i) == p.dni) {
-        target = i;
-        break;
+  String at(int i, String key) {
+    final j = cols[key];
+    return j != null && i < rows.length && j < rows[i].length
+        ? '${rows[i][j]}'
+        : '';
+  }
+
+  String nombre(String s) =>
+      foldText(s).trim().replaceAll(RegExp(r'\s+'), ' ');
+  String tel(String s) {
+    final d = s.replaceAll(RegExp(r'\D'), '');
+    return d.length > 9 ? d.substring(d.length - 9) : d;
+  }
+
+  // Sin DNI: tienen que coincidir nombre y telefono.
+  bool mismaSinDni(int i) =>
+      dniAt(i).isEmpty &&
+      nombre(at(i, CensusKeys.name)) == nombre(p.name) &&
+      tel(at(i, CensusKeys.phone)) == tel(p.phone);
+
+  var target = -1;
+  if (p.dni.isNotEmpty) {
+    if (p.row > h && dniAt(p.row) == p.dni) {
+      target = p.row;
+    } else {
+      for (var i = h + 1; i < rows.length; i++) {
+        if (dniAt(i) == p.dni) {
+          target = i;
+          break;
+        }
       }
     }
+  } else if (p.row > h && mismaSinDni(p.row)) {
+    target = p.row;
+  } else {
+    final found = [
+      for (var i = h + 1; i < rows.length; i++)
+        if (mismaSinDni(i)) i,
+    ];
+    if (found.length == 1) target = found.first;
   }
   if (target < 0) {
     throw StateError('No encuentro a esta persona en la hoja. Recarga.');

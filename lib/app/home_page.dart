@@ -10,6 +10,7 @@ import '../features/inbox/share_importer.dart';
 import '../features/inbox/share_receiver.dart';
 import '../features/users/app_user.dart';
 import '../features/users/auth_repository.dart';
+import 'app_reload.dart';
 import 'functions_page.dart';
 import 'theme/app_colors.dart';
 import 'theme/csif_logo.dart';
@@ -124,6 +125,11 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('CSIF · AGS Sur de Sevilla'),
         actions: [
+          IconButton(
+            tooltip: 'Actualizar',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => RestartScope.refresh(context),
+          ),
           IconButton(
             tooltip: 'Cerrar sesión',
             icon: const Icon(Icons.logout),

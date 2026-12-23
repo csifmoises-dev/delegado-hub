@@ -13,6 +13,7 @@ import 'census_person.dart';
 import 'census_providers.dart';
 import 'census_proxy.dart';
 import 'census_source.dart';
+import 'save_queue.dart';
 import 'traslados_destinos.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
@@ -25,9 +26,17 @@ String _last9(String s) {
 }
 
 class CensusFormPage extends ConsumerStatefulWidget {
-  const CensusFormPage({super.key, required this.person, required this.source});
+  const CensusFormPage({
+    super.key,
+    required this.person,
+    required this.source,
+    this.borrador,
+  });
 
   final CensusPerson person;
+
+  /// Cambios que no se pudieron guardar.
+  final Map<String, String>? borrador;
   final CensusSource source;
 
   @override
@@ -52,21 +61,25 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   };
 
   Map<String, List<String>> _agsSaved = const {};
-  late final _name = TextEditingController(text: widget.person.name);
-  late final _dni = TextEditingController(text: widget.person.dni);
-  late final _dniValid = TextEditingController(
-    text: widget.person.get(CensusKeys.dniValid),
+  late final _ini = CensusPerson(
+    row: widget.person.row,
+    values: {...widget.person.values, ...?widget.borrador},
   );
-  late final _phone = TextEditingController(text: widget.person.phone);
-  late final _email = TextEditingController(text: widget.person.email);
+  late final _name = TextEditingController(text: _ini.name);
+  late final _dni = TextEditingController(text: _ini.dni);
+  late final _dniValid = TextEditingController(
+    text: _ini.get(CensusKeys.dniValid),
+  );
+  late final _phone = TextEditingController(text: _ini.phone);
+  late final _email = TextEditingController(text: _ini.email);
   late final Map<String, String> _sel = {
     for (final k in _selKeys)
-      k: (k == CensusKeys.status && widget.person.get(k).isEmpty)
+      k: (k == CensusKeys.status && _ini.get(k).isEmpty)
           ? 'ACTIVO'
-          : widget.person.get(k),
+          : _ini.get(k),
   };
-  late List<String> _extra = [...widget.person.secondary];
-  late String _bajaDate = widget.person.get(CensusKeys.bajaDate);
+  late List<String> _extra = [..._ini.secondary];
+  late String _bajaDate = _ini.get(CensusKeys.bajaDate);
   String _tipoBaja = '';
   String _bajaCentro = '';
   Map<String, List<String>> _saved = {};
@@ -76,6 +89,11 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.borrador != null) {
+      Future.microtask(
+        () => ref.read(censusProviderFor(widget.source).notifier).autoLoad(),
+      );
+    }
     if (!_isSmall) {
       Future.microtask(
         () => ref
@@ -232,6 +250,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       _error = null;
     });
     try {
+      await SaveQueue.instance.idle;
       final avisos = await notifier.bajaPersona(
         widget.person,
         _tipoBaja,
@@ -339,6 +358,7 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       _error = null;
     });
     try {
+      await SaveQueue.instance.idle;
       final avisos = await notifier.deletePerson(widget.person);
       if (!_isSmall) {
         ref
@@ -388,27 +408,10 @@ class _CensusFormPageState extends ConsumerState<CensusFormPage> {
       return;
     }
     changes[CensusKeys.modified] = _stamp(DateTime.now());
-    final messenger = ScaffoldMessenger.of(context);
-    final nav = Navigator.of(context);
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(censusProviderFor(widget.source).notifier)
-          .savePerson(widget.person, changes);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Guardado en Drive')),
-      );
-      nav.pop();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = 'No se pudo guardar: $e';
-      });
-    }
+    ref
+        .read(censusProviderFor(widget.source).notifier)
+        .guardarEnCola(widget.person, changes);
+    Navigator.of(context).pop();
   }
 
   Future<void> _remember(String key, String v, List<String> current) async {

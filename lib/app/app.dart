@@ -1,6 +1,7 @@
 // lib/app/app.dart
 import 'package:material_ui/material_ui.dart';
 
+import '../features/census/save_alert.dart';
 import 'auth_gate.dart';
 import 'theme/app_theme.dart';
 import 'update_gate.dart';
@@ -11,6 +12,7 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'CSIF Delegado Hub',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,

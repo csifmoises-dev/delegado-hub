@@ -79,3 +79,5 @@ tools/ocr_web_prueba/lang/
 
 # Apps Script clonado con clasp (lleva claves)
 tools/apps_script/
+
+tools/drive_apk.local

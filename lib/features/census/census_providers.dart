@@ -6,6 +6,7 @@ import 'census_person.dart';
 import 'census_proxy.dart';
 import 'census_reader.dart';
 import 'census_source.dart';
+import 'save_queue.dart';
 
 class CensusState {
   const CensusState({
@@ -29,7 +30,46 @@ class CensusNotifier extends Notifier<CensusState> {
   final CensusSource source;
 
   @override
-  CensusState build() => const CensusState();
+  CensusState build() {
+    SaveQueue.instance.addFailListener(_deshacer);
+    ref.onDispose(() => SaveQueue.instance.removeFailListener(_deshacer));
+    return const CensusState();
+  }
+
+  void _ponerPersonas(List<CensusPerson> people) {
+    state = CensusState(
+      people: people,
+      fileName: state.fileName,
+      fromGoogle: true,
+    );
+  }
+
+  /// Cambia la lista al momento y guarda en segundo plano.
+  void guardarEnCola(CensusPerson p, Map<String, String> changes) {
+    SaveQueue.instance.add(SaveJob(source, p, changes));
+    _ponerPersonas([
+      for (final x in state.people)
+        x.row == p.row
+            ? CensusPerson(row: x.row, values: {...x.values, ...changes})
+            : x,
+    ]);
+  }
+
+  void _deshacer(SaveJob job) {
+    if (job.source.sheetId != source.sheetId || !state.fromGoogle) return;
+    final antes = {
+      for (final k in job.changes.keys) k: job.person.values[k] ?? '',
+    };
+    final people = [
+      for (final x in state.people)
+        job.isSame(x)
+            ? CensusPerson(row: x.row, values: {...x.values, ...antes})
+            : x,
+    ];
+    _ponerPersonas(
+      SaveQueue.instance.apply(source.sheetId, people, SaveQueue.instance.mark),
+    );
+  }
 
   Future<void> _run(
     String name,
@@ -38,8 +78,12 @@ class CensusNotifier extends Notifier<CensusState> {
   }) async {
     state = const CensusState(loading: true);
     try {
+      final mark = SaveQueue.instance.mark;
+      final loaded = await job();
       state = CensusState(
-        people: await job(),
+        people: fromGoogle
+            ? SaveQueue.instance.apply(source.sheetId, loaded, mark)
+            : loaded,
         fileName: name,
         fromGoogle: fromGoogle,
       );
@@ -63,12 +107,13 @@ class CensusNotifier extends Notifier<CensusState> {
   Future<void> refresh() async {
     if (state.loading || !state.fromGoogle) return;
     try {
+      final mark = SaveQueue.instance.mark;
       final people = censusFromRows(
         await fetchCensusRows(source.sheetId, background: true),
       );
       if (people.isEmpty) return;
       state = CensusState(
-        people: people,
+        people: SaveQueue.instance.apply(source.sheetId, people, mark),
         fileName: state.fileName,
         fromGoogle: true,
       );

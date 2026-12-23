@@ -4,7 +4,7 @@
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 $utf8 = New-Object System.Text.UTF8Encoding $false
-$apkUrl = 'https://drive.google.com/uc?export=download&id=1enALjm3R3TXWRPozj2ERZrLVE1MbwGZ8'
+$apkUrl = 'https://drive.google.com/uc?export=download&id=1a_KLw-ZKtXfxtHGoXqHqCgexv_kpu5Zl'
 
 $t = [IO.File]::ReadAllText((Join-Path $root 'pubspec.yaml'), $utf8)
 $m = [regex]::Match($t, '(?m)^version:[ \t]*(\d+\.\d+\.\d+)\+(\d+)[ \t]*(?=\r?$)')
